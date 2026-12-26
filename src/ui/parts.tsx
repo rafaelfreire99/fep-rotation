@@ -1,0 +1,71 @@
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Player, Quartet, displayName, initials } from '../core/types';
+import { photo } from '../db';
+import { A, Dialog, refresh, useApp } from './app';
+
+/** Textos de tempo: escritos diretamente no ecrã, dez vezes por segundo, sem redesenhar a página. */
+const lives = new Set<() => void>();
+setInterval(() => { if (!document.hidden) lives.forEach((f) => f()); }, 100);
+export function Live({ f, cls }: { f: () => string; cls?: (() => string) | string }) {
+  const r = useRef<HTMLSpanElement>(null), fn = useRef(f), cn = useRef(cls);
+  fn.current = f; cn.current = cls;
+  const name = () => (typeof cn.current === 'function' ? cn.current() : cn.current ?? '');
+  useEffect(() => {
+    const u = () => { const e = r.current; if (!e) return; const t = fn.current(), c = name(); if (e.textContent !== t) e.textContent = t; if (e.className !== c) e.className = c; };
+    u(); lives.add(u); return () => { lives.delete(u); };
+  });
+  return <span ref={r} class={name()} />;
+}
+
+export function Photo({ p, size, badge = true, role }: { p: Player; size: number; badge?: boolean; role?: string }) {
+  const src = photo(p.photoID), b = Math.max(16, Math.min(34, size * 0.27));
+  return <div class="photo" style={{ width: size, height: size, borderRadius: Math.min(12, size * 0.16), background: p.isGoalkeeper ? '#9e611a' : `hsl(${180 + ((p.number * 37) % 30) * 3.6} 38% 38%)` }}>
+    {src ? <img src={src} alt="" draggable={false} /> : <b style={{ fontSize: size * 0.36 }}>{initials(p)}</b>}
+    {badge && <span class="num" style={{ minWidth: b, height: b, fontSize: b * 0.64, borderRadius: b * 0.26 }}>{p.number}</span>}
+    {role && <span class="role" style={{ fontSize: Math.max(10, size * 0.14) }}>{role}</span>}
+  </div>;
+}
+export function Tile({ p, on, onClick, role }: { p: Player; on?: boolean; onClick: () => void; role?: string }) {
+  return <button class={`tile ${on === undefined ? '' : on ? 'on' : 'off'}`} onClick={onClick} aria-pressed={on} data-number={p.number}><Photo p={p} size={92} role={role} /><b>{displayName(p)}</b></button>;
+}
+export function QuartetFaces({ q, players, size = 40 }: { q: Quartet; players: Player[]; size?: number }) {
+  return <span class="faces">{q.playerIDs.map((id) => { const p = players.find((x) => x.id === id); return p && <Photo key={id} p={p} size={size} />; })}</span>;
+}
+
+const PATHS: Record<string, string> = {
+  back: 'M15 5l-7 7 7 7', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12', list: 'M4 6h16M4 12h16M4 18h16', flag: 'M6 22V3h12l-3 5 3 5H6', chart: 'M5 20V10M12 20V4M19 20v-7', play: 'M7 4l13 8-13 8z', pause: 'M8 5v14M16 5v14', plus: 'M12 5v14M5 12h14',
+  share: 'M12 15V3M8 7l4-4 4 4M5 12v8h14v-8', more: 'M5 12h.01M12 12h.01M19 12h.01', close: 'M6 6l12 12M18 6L6 18', edit: 'M4 20h4L20 8l-4-4L4 16z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13'
+};
+export const Icon = ({ n, s = 24 }: { n: string; s?: number }) => <svg width={s} height={s} viewBox={n === 'undo' ? '0 2 24 24' : '0 0 24 24'} fill={n === 'play' ? 'currentColor' : 'none'} stroke="currentColor" stroke-width={n === 'pause' || n === 'more' ? 4 : 2.4} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PATHS[n]} /></svg>;
+
+export function Sheet({ title, onClose, children, action, wide }: { title: string; onClose: () => void; children: ComponentChildren; action?: ComponentChildren; wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', k); ref.current?.focus(); return () => removeEventListener('keydown', k); }, []);
+  return <div class="shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div class={`sheet ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
+      <header><button class="btn ghost" onClick={onClose}>Fechar</button><h2>{title}</h2><span class="act">{action}</span></header>
+      <div class="body">{children}</div>
+    </div>
+  </div>;
+}
+export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return <div class="seg" role="group" aria-label={label}>{options.map(([v, t]) => <button key={v} class={v === value ? 'on' : ''} aria-pressed={v === value} onClick={() => onChange(v)}>{t}</button>)}</div>;
+}
+/** Minutos e segundos em listas (roda nativa no iPad). */
+export function TimePick({ value, max, onChange }: { value: number; max: number; onChange: (ms: number) => void }) {
+  const s = Math.min(Math.ceil(value / 1000), Math.ceil(max / 1000)), m = Math.floor(s / 60), r = s % 60, set = (a: number, b: number) => onChange(Math.min(max, (a * 60 + b) * 1000));
+  return <span class="timepick"><select aria-label="Minutos" value={m} onChange={(e) => set(Number(e.currentTarget.value), r)}>{[...Array(Math.floor(max / 60000) + 1).keys()].map((i) => <option key={i} value={i}>{i}</option>)}</select><b>:</b>
+    <select aria-label="Segundos" value={r} onChange={(e) => set(m, Number(e.currentTarget.value))}>{[...Array(60).keys()].map((i) => <option key={i} value={i}>{String(i).padStart(2, '0')}</option>)}</select></span>;
+}
+export function Dialogs() {
+  const a = useApp(), d = a.dialog;
+  if (a.notice) return <div class="shade top"><div class="alert" role="alertdialog" aria-label="Aviso"><p>{a.notice}</p><button class="btn main" onClick={() => { A.notice = undefined; refresh(); }}>OK</button></div></div>;
+  return d ? <Prompt key={d.title} d={d} /> : null;
+}
+function Prompt({ d }: { d: Dialog }) {
+  const [v, setV] = useState(d.input ?? ''), shut = () => { A.dialog = undefined; refresh(); };
+  return <div class="shade top"><div class="alert" role="alertdialog" aria-label={d.title}><h2>{d.title}</h2>{d.text && <p>{d.text}</p>}
+    {d.input !== undefined && <input class="field" value={v} onInput={(e) => setV(e.currentTarget.value)} autofocus aria-label={d.title} />}
+    <div class="row"><button class="btn" onClick={shut}>Cancelar</button><button class={`btn ${d.danger ? 'danger' : 'main'}`} disabled={d.input !== undefined && !v.trim()} onClick={() => { shut(); d.run(v.trim()); }}>{d.ok}</button></div></div></div>;
+}
