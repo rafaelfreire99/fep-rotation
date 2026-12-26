@@ -34,10 +34,14 @@ test(`${games.length} jogos aleatórios iguais ao motor de referência`, () => {
     });
     expect(integrity(s.state, s.elapsed).valid).toBe(true);
     const lines = (x: string) => x.split('\r\n').sort();
-    for (const k of ['players', 'substitutions', 'quartets', 'quintets'] as Table[]) expect(lines(csv(k, s.state, s.events, s.elapsed))).toEqual(lines(g.csv[k]));
+    for (const k of ['players', 'substitutions', 'quartets', 'quintets'] as Table[]) { // as colunas dos golos só existem nesta versão
+      const extra = k === 'players' ? 4 : k === 'substitutions' ? 0 : 2, cut = (t: string) => t.split('\r\n').map((l) => (l ? l.split(';').slice(0, extra ? -extra : undefined).join(';') : l)).join('\r\n');
+      expect(lines(cut(csv(k, s.state, s.events, s.elapsed)))).toEqual(lines(g.csv[k])); }
     const drop = (x: string) => x.replace(/;[^;]*(?=\r\n)/g, ''); // a hora do registo tem outro formato
     expect(drop(csv('history', s.state, s.events, s.elapsed))).toBe(drop(g.csv.history));
-    for (const b of ['full', 'effective'] as const) expect(sportscodeXML(s.state, s.events, b, defaultStarts(s.state, s.events, b, s.elapsed), s.elapsed)).toBe(g.xml[b]);
+    // As expulsões só têm linha própria nesta versão; o resto do XML tem de ser igual, sem contar com a numeração.
+    const plain = (x: string) => x.replace(/<(instance|row)>(?:(?!<\/\1>)[^])*<code>EXPULSOES<\/code>(?:(?!<\/\1>)[^])*<\/\1>\n/g, '').replace(/<ID>\d+<\/ID>/g, '');
+    for (const b of ['full', 'effective'] as const) expect(plain(sportscodeXML(s.state, s.events, b, defaultStarts(s.state, s.events, b, s.elapsed), s.elapsed))).toBe(plain(g.xml[b]));
   }
   console.log(`${steps} operações comparadas, ${ok} aceites e ${steps - ok} recusadas por ambos`);
 }, 120000);

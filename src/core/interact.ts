@@ -43,11 +43,10 @@ export function dropTarget(x: number, y: number, lift: number, fromCourt: boolea
   return inside(y) || inside(y - lift) ? { t: 'field', p: toField(x - f.left, Math.min(f.height, Math.max(0, y - lift - f.top))) } : { t: 'none' };
 }
 
-/** Tempo efetivo que falta para poder repor cada jogador expulso (2 minutos de jogo), do mais antigo para o mais recente. */
-export function expulsionWaits(s: MatchState, live: number): number[] {
-  const vacant = s.slots.filter((x) => x === null).length, now = s.totalPlayed(live);
-  const all = s.operations.filter((o) => o.change.expelled).flatMap((o) => o.change.removed.map(() => Math.max(0, 120_000 - (now - s.playedBefore(o.period) - o.at))));
-  return vacant ? all.slice(-vacant) : [];
+/** Estado de cada lugar vazio, por ordem: 0 se já pode entrar alguém, ou o tempo que falta. */
+export function vacancies(s: MatchState, live: number): number[] {
+  const n = 5 - s.onCourt.length, ready = s.ready(live);
+  return [...Array(Math.max(0, ready)).fill(0), ...s.serving('us', live).map((p) => s.waiting(p, live))].slice(0, n);
 }
 
 /** Mantém uma troca múltipla em preparação depois de outra substituição, sem quem já mudou de lado. */

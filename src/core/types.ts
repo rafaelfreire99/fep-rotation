@@ -29,8 +29,22 @@ export interface Match {
 
 export interface Swap { out: Id; in: Id }
 /** Alteração atómica do cinco em campo. */
-export interface Change { swaps: Swap[]; removed: Id[]; added: Id[]; expelled: boolean; flyingGoalkeeper?: boolean }
+export interface Change {
+  swaps: Swap[]; removed: Id[]; added: Id[]; expelled: boolean; flyingGoalkeeper?: boolean;
+  /** Suplentes expulsos: não voltam a entrar, mas a equipa não fica reduzida. */
+  banned?: Id[];
+  /** Jogador de campo que passa a ocupar a baliza depois de o guarda-redes ser expulso. */
+  keeper?: Id;
+}
 export const change = (c: Partial<Change>): Change => ({ swaps: [], removed: [], added: [], expelled: false, ...c });
+
+export type Side = 'us' | 'them';
+/** `expulsion` só existe para o adversário; as nossas são alterações do cinco, com `expelled`. */
+export type MarkKind = 'goal' | 'foul' | 'timeout' | 'expulsion';
+export interface MarkData { mark: MarkKind; team: Side; playerID?: Id; ownGoal?: boolean }
+
+/** Com menos jogadores, o jogo não pode continuar (Lei 3). */
+export const PLAYERS_MIN = 3;
 
 export type Mode = 'counted' | 'visual';
 export type Kind =
@@ -39,6 +53,8 @@ export type Kind =
   | { t: 'recover'; confirmed: Ms; estimated: Ms; chosen: Ms; gap: number; resumed: boolean }
   | { t: 'lineup'; period: number; at: Ms; change: Change; inserted: boolean; preMatch: boolean }
   | { t: 'edit'; target: Id; change: Change; at: Ms }
+  | { t: 'mark'; period: number; at: Ms; data: MarkData; inserted: boolean; paused: boolean }
+  | { t: 'markEdit'; target: Id; at: Ms; data: MarkData }
   | { t: 'void'; target: Id }
   | { t: 'layout'; order: (Id | null)[]; points: Point[] }
   | { t: 'periodEnded' } | { t: 'periodAdded'; length: Ms } | { t: 'matchEnded' };

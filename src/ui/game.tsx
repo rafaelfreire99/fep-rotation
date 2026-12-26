@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { CATEGORIES, FORMATIONS, FormationKey, Id, MatchError, Ms, Player, Change, change, clock, countdown, displayName } from '../core/types';
+import { CATEGORIES, FORMATIONS, FormationKey, Id, MarkData, PLAYERS_MIN, MatchError, Ms, Player, Change, change, clock, countdown, displayName } from '../core/types';
 import { MatchSession } from '../core/session';
+import { FOUL_LIMIT } from '../core/state';
 import { GameLayout, fromScreen, gameLayout, toScreen } from '../core/layout';
-import { Action, Boxes, Selection, Target, dragAction, dropTarget, emptySelection, expulsionWaits, keepValid, tapPlayer } from '../core/interact';
+import { Action, Boxes, Selection, Target, dragAction, dropTarget, emptySelection, vacancies, keepValid, tapPlayer } from '../core/interact';
 import { describe, history, periodName } from '../core/stats';
 import { closeMatch, deviceClock, settings, tone, useSession } from './app';
+import { Board, Card, Cards, left, timeoutLeft } from './board';
 import { AlertSettings, Help, Icon, Live, Photo, QuartetFaces, Seg, Sheet, TimePick } from './parts';
 import { HistorySheet } from './history';
 import { Report } from './report';
@@ -20,7 +22,7 @@ type Panel = 'help' | 'alerts' | 'clock' | 'history' | 'report' | 'more' | 'end'
 
 export function Game({ s }: { s: MatchSession }) {
   const st = useSession(s), box = useRef<HTMLDivElement>(null), [size, setSize] = useState({ w: 0, h: 0 }), [sel, setSel] = useState<Selection>(emptySelection()), [drag, setDrag] = useState<Drag>(), [panel, setPanel] = useState<Panel>(), [msg, setMsg] = useState<{ text: string; bad: boolean; n: number }>(), [away, setAway] = useState<string>(), [, force] = useReducer((n: number) => n + 1, 0);
-  const flipKey = `fep:flip:${s.match.id}`, [turned, setTurned] = useState(() => { try { return localStorage.getItem(flipKey) === '1'; } catch { return false; } }), [flash, setFlash] = useState<Id[]>([]), [locks, setLocks] = useState(false);
+  const flipKey = `fep:flip:${s.match.id}`, [turned, setTurned] = useState(() => { try { return localStorage.getItem(flipKey) === '1'; } catch { return false; } }), [cardOpen, setCard] = useState<Card>(), [flash, setFlash] = useState<Id[]>([]), [locks, setLocks] = useState(false);
   // Nas partes pares a equipa troca de campo, por isso o desenho vira sozinho.
   const g: GameLayout = { ...gameLayout(size.w, size.h, st.bench.length), flip: turned !== (st.period % 2 === 0) }, pl = (id: Id) => st.player(id)!;
 
@@ -33,7 +35,7 @@ export function Game({ s }: { s: MatchSession }) {
   useEffect(() => {
     let n = 0, lock: any, hidden: Ms | undefined, stop = false;
     const wake = async () => { try { lock = await (navigator as any).wakeLock?.request('screen'); setLocks(!lock); if (stop) lock?.release(); } catch { setLocks(true); } };
-    const timer = setInterval(() => { s.tick(); if (++n % 10 === 0 && s.isRunning) s.saveCheckpoint(); }, 100);
+    const timer = setInterval(() => { s.tick(); watch.current(); if (++n % 10 === 0 && s.isRunning) s.saveCheckpoint(); }, 100);
     const vis = () => {
       if (document.hidden) { s.saveCheckpoint(); hidden = s.isRunning ? s.elapsed : undefined; }
       else { void wake(); if (hidden !== undefined && s.elapsed - hidden > 3000) setAway(`A app esteve em segundo plano. O relógio avançou ${clock(s.elapsed - hidden)}: confirma com o marcador.`); hidden = undefined; force(0); }
@@ -44,19 +46,47 @@ export function Game({ s }: { s: MatchSession }) {
   }, [s]);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(undefined), msg.bad ? 4000 : 2600); return () => clearTimeout(t); }, [msg]);
 
+  // Avisa quando uma equipa volta a poder ter mais um jogador, por tempo ou por golo sofrido.
+  const watch = useRef<() => void>(() => {}), known = useRef<{ ready: number; them: number }>(undefined);
+  watch.current = () => {
+    const e = s.elapsed, now = { ready: s.state.ready(e), them: s.state.serving('them', e).length }, was = known.current, t = s.state.totalPlayed(e);
+    known.current = now;
+    if (!was || (was.ready === now.ready && was.them === now.them)) return;
+    const goal = (team: 'us' | 'them') => s.state.penalties.some((p) => p.team === team && p.release?.by === 'goal' && p.release.at === t);
+    if (now.ready > was.ready && s.state.penalties.some((p) => p.team === 'us') && s.state.phase !== 'finished') {
+      say(goal('us') ? 'Golo sofrido em inferioridade: pode entrar um jogador' : 'Expulsão cumprida: pode entrar um jogador');
+      if (goal('us')) setCard({ t: 'enter' });
+    } else if (now.them < was.them && s.state.marks.some((m) => m.mark === 'expulsion')) say(`Adversário volta a ter ${5 - now.them}`);
+    force(0);
+  };
   const say = (text: string, bad = false) => setMsg({ text, bad, n: Date.now() });
   const run = (f: () => void, ok?: string) => { try { f(); if (ok) say(ok); return true; } catch (e) { say((e as Error).message, true); return false; } };
   useEffect(() => { if (!flash.length) return; const t = setTimeout(() => setFlash([]), 1300); return () => clearTimeout(t); }, [flash]);
   /** `keep`: mantém a troca múltipla que estiver em preparação. */
-  const apply = (c: Change, keep = false) => { const ok = run(() => s.apply(c), describe(c, s.match)); setSel(keep ? keepValid(sel, s.state) : emptySelection()); if (ok) setFlash([...c.swaps.map((x) => x.in), ...c.added]); };
+  const expel = (id: Id, goal?: { in: Id; out: Id } | { keeper: Id }) => {
+    setSel(emptySelection());
+    // Se for quem está na baliza, pergunta primeiro quem a ocupa.
+    if (!goal && st.isOnCourt(id) && (st.flying === id || (st.isGk(id) && st.onCourt.filter((i) => st.isGk(i)).length === 1))) return setCard({ t: 'gk', id });
+    if (run(() => s.expel(id, goal), `${st.name(id)} expulso`) && s.state.onCourt.length < PLAYERS_MIN) say(`Com menos de ${PLAYERS_MIN} jogadores, o jogo não pode continuar.`, true);
+  };
+  const record = (d: MarkData) => {
+    let id = '';
+    if (!run(() => { id = s.mark(d).id; })) return;
+    const us = d.team === 'us', n = s.state.fouls(d.team), who = us ? 'nossa' : 'do adversário';
+    if (d.mark === 'goal') { say(`Golo ${us ? 'nosso' : 'do adversário'}, ${s.state.score('us')}-${s.state.score('them')}`); if (us) setCard({ t: 'goal', id }); }
+    else if (d.mark === 'foul') say(n < FOUL_LIMIT ? `${n}.ª falta ${who}` : n === FOUL_LIMIT ? `5.ª falta ${who}: a próxima dá livre sem barreira` : `${n}.ª falta ${who}: livre sem barreira`, n >= FOUL_LIMIT);
+    else if (d.mark === 'timeout') say(`Desconto de tempo ${us ? 'nosso' : 'do adversário'}: 1 minuto`);
+  };
+  const apply = (c: Change, keep = false) => {
+    if (c.added.length > s.state.ready(s.elapsed) && s.state.serving('us', s.elapsed).length) { setSel(emptySelection()); return setCard({ t: 'early', c }); } const ok = run(() => s.apply(c), describe(c, s.match)); setSel(keep ? keepValid(sel, s.state) : emptySelection()); if (ok) setFlash([...c.swaps.map((x) => x.in), ...c.added]); };
   const tap = (id: Id) => { const r = tapPlayer(sel, id, st); r.run ? apply(r.run) : setSel(r.sel); };
-  const undo = () => { const t = s.undoTarget, line = t && history(st, s.events).find((l) => l.id === t.id); run(() => s.undo(), `Anulado: ${line?.title ?? 'última operação'}`); setSel(keepValid(sel, s.state)); };
+  const undo = () => { const t = s.undoTarget, line = t && history(st, s.events).find((l) => l.id === t.id); run(() => s.undo(), `Anulado: ${line?.title ?? 'última operação'}`); setSel(keepValid(sel, s.state)); setCard(undefined); known.current = undefined; };
   const toggle = () => run(() => s.toggle()), canToggle = st.phase === 'ready' || st.phase === 'inPeriod' || st.phase === 'interval';
   const turn = () => { setTurned(!turned); try { localStorage.setItem(flipKey, turned ? '0' : '1'); } catch { /* sem armazenamento */ } };
   // Teclado: espaço inicia e pára o relógio, Z anula.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
-    if (panel || s.recovery || e.repeat || (e.target as Element).closest?.('input, select, [role=button], button')) return;
+    if (panel || cardOpen || s.recovery || e.repeat || (e.target as Element).closest?.('input, select, [role=button], button')) return;
     if (e.key === ' ' && canToggle) { e.preventDefault(); toggle(); } else if (e.key.toLowerCase() === 'z' && s.undoTarget) { e.preventDefault(); undo(); }
   };
   useEffect(() => { const k = (e: KeyboardEvent) => keys.current(e); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
@@ -121,14 +151,14 @@ export function Game({ s }: { s: MatchSession }) {
 
   const courtCard = (i: number) => {
     const id = st.slots[i], q = toScreen(st.points[i], g), k = g.card, pos = { left: q.x - k.w / 2, top: q.y - k.h / 2, width: k.w, height: k.h };
-    if (!id) return <button key={`v${i}`} data-slot={i} class={`vacant ${drag?.target.t === 'slot' && drag.target.i === i ? 'entering' : ''}`} style={pos} onClick={() => sel.ins[0] && !sel.multiple && apply(change({ added: [sel.ins[0]] }))}><Live f={() => { const n = s.state.slots.slice(0, i).filter((x) => x === null).length, w = expulsionWaits(s.state, s.elapsed)[n]; return w === undefined ? 'Vazio' : w > 0 ? `Repor em ${countdown(w)}` : 'Podes repor'; }} cls={() => (expulsionWaits(s.state, s.elapsed)[s.state.slots.slice(0, i).filter((x) => x === null).length] === 0 ? 'ready' : '')} /></button>;
+    if (!id) return <button key={`v${i}`} data-slot={i} class={`vacant ${drag?.target.t === 'slot' && drag.target.i === i ? 'entering' : ''}`} style={pos} onClick={() => { if (sel.multiple) return; if (sel.ins[0]) apply(change({ added: [sel.ins[0]] })); else setCard(st.ready(s.elapsed) || !st.serving('us', s.elapsed).length ? { t: 'enter' } : { t: 'red', team: 'us' }); }}><Live f={() => { const n = s.state.slots.slice(0, i).filter((x) => x === null).length, w = vacancies(s.state, s.elapsed)[n]; return w === undefined || !s.state.penalties.some((p) => p.team === 'us') ? 'Vazio' : w > 0 ? `Expulso ${left(w)}` : 'Pode entrar'; }} cls={() => (vacancies(s.state, s.elapsed)[s.state.slots.slice(0, i).filter((x) => x === null).length] === 0 ? 'ready' : '')} /></button>;
     const p = pl(id), text = small ? 40 : 60;
     return <div key={id} data-slot={i} data-court={p.number} class={`card ${mark(id, i)}`} style={pos} {...card(id)} aria-label={`${displayName(p)}, número ${p.number}, em campo`}>
       <Photo p={p} size={Math.max(24, Math.min(k.w - 6, k.h - text))} role={st.flying === id ? 'GR' : undefined} />{order(id)}
       <b class="nm">{displayName(p)}</b><div class="two"><span><Live f={() => clock(s.state.total(id, s.elapsed))} />{!small && <small>Total</small>}</span><span class="rot"><Live f={() => clock(s.state.currentRotation(id, s.elapsed) ?? 0)} on={(e) => { const c = e.closest<HTMLElement>('.card'), v = st.isGk(id) && !settings.alertGk ? '' : tone(s.state.currentRotation(id, s.elapsed) ?? 0); if (c && (c.dataset.tone ?? '') !== v) c.dataset.tone = v; }} />{!small && <small>Rotação</small>}</span></div></div>;
   };
   const benchCard = (id: Id) => {
-    const p = pl(id), k = g.bench.card, text = small ? 40 : 64;
+    const p = pl(id), k = g.bench.card, text = small ? 46 : 64;
     return <div key={id} data-bench={id} data-number={p.number} class={`card ${mark(id)}`} style={{ width: k.w, height: k.h }} {...card(id)} aria-label={`${displayName(p)}, número ${p.number}, no banco`}>
       <Photo p={p} size={Math.max(24, Math.min(k.w - 6, k.h - text))} />{order(id)}<b class="nm">{displayName(p)}</b>
       <div class="bt"><Live f={() => clock(s.state.total(id, s.elapsed))} />{!small && <small> <Live f={() => `${s.state.entries(id, s.elapsed)} ent.`} /></small>}</div>
@@ -144,30 +174,31 @@ export function Game({ s }: { s: MatchSession }) {
   const endOrReport = st.phase === 'inPeriod' ? ic('flag', 'Fim parte', () => (s.remaining > 0 ? setPanel('end') : run(() => s.endPeriod(), 'Parte terminada'))) : ic('chart', 'Relatório', () => setPanel('report'));
   // Há quanto tempo o jogo está parado (tempo real), para não esquecer de retomar.
   const pausedAt = st.phase === 'inPeriod' && !s.isRunning ? [...s.events].reverse().find((e) => e.k.t === 'pause' && e.period === st.period && !st.voided.has(e.id))?.wall : undefined;
-  const stopped = pausedAt === undefined ? null : <Live f={() => { const d = Date.now() - pausedAt; return d > 0 && d < 3_600_000 ? `Parado há ${clock(d)}` : 'Relógio parado'; }} />;
+  const stopped = pausedAt === undefined ? null : <Live f={() => { const d = Date.now() - pausedAt; const o = timeoutLeft(s); return o > 0 ? `Desconto ${clock(o)}` : d > 0 && d < 3_600_000 ? `Parado há ${clock(d)}` : 'Relógio parado'; }} />;
   const last = st.substitutions[st.substitutions.length - 1];
+  const [own, opp] = st.strength(s.elapsed);
   const info = <div class="info"><div><span class="big run"><Live f={() => clock(s.state.currentLineupTime(s.elapsed))} /></span><small>Este cinco</small></div><div class="r"><span class="big" data-id="count">{st.substitutions.length}</span><small>Substituições</small></div>
-    <p class={s.isRunning ? 'run' : ''}>{s.isRunning ? 'Relógio a contar' : stopped ?? 'Relógio parado'}</p>
     {st.phase === 'ready' && <div class="tip"><small>Arrasta um suplente para cima de quem sai. Toca no relógio para começar.</small>{locks && <small class="bad">Este dispositivo pode bloquear sozinho durante o jogo. Nas Definições, põe o bloqueio automático em Nunca.</small>}<button class="btn" onClick={() => setPanel('help')}>Como se usa</button></div>}
-    {st.flying && <p class="fly">GR avançado: {st.name(st.flying)}</p>}{(st.category === 'inferiority' || st.category === 'other') && <p class="bad">{CATEGORIES[st.category]}</p>}
+    {st.flying && <p class="fly">GR avançado: {st.name(st.flying)}</p>}{(own < 5 || opp < 5) && <p class={own < opp ? 'bad' : own > opp ? 'good' : ''} data-id="strength">{own < opp ? 'Inferioridade' : own > opp ? 'Superioridade' : 'Igualdade'} {own}x{opp}</p>}{st.category === 'other' && <p class="bad">{CATEGORIES.other}</p>}
     {last && <small>{countdown(st.clock.remaining(last.period, last.at))} {describe(last.change, s.match)}</small>}</div>;
   const flyBtn = <button class={`btn ${st.forcedFlying ? 'pause' : ''}`} disabled={!st.hasGoalkeeper} onClick={() => apply(change({ flyingGoalkeeper: !st.forcedFlying }))}>{st.forcedFlying ? 'GR recua' : 'GR avança'}</button>;
   const formSel = <label class="btn formation">Estrutura<select aria-label="Estrutura" value="" onChange={(e) => { const v = e.currentTarget.value as FormationKey; e.currentTarget.value = ''; if ((v as string) === 'flip') turn(); else if (v) run(() => s.setFormation(v)); }}><option value="" disabled>Estrutura</option>{Object.entries(FORMATIONS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}<option value="flip">Virar o campo</option></select></label>;
   const lim = (v: number) => (v ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}` : 'nunca'), alertBtn = <button class="btn limits" aria-label="Cores por tempo em campo" onClick={() => setPanel('alerts')}><i class="warn" />{lim(settings.yellow)}<i class="late" />{lim(settings.red)}</button>;
-  const quartets = s.match.quartets.map((q) => <button key={q.id} class="btn quart" onClick={() => { setSel(emptySelection()); setPanel(undefined); run(() => s.applyQuartet(q), `${q.name} em campo`); }}><span>{q.name}</span><QuartetFaces q={q} players={s.match.players} size={g.side && g.side < 200 ? 34 : 40} /></button>);
-  const special = chosen && <><button class="btn" onClick={() => apply(change({ removed: [chosen.id] }))}>Sai sem substituto</button><button class="btn danger" onClick={() => apply(change({ removed: [chosen.id], expelled: true }))}>Expulso</button><button class="btn" onClick={() => setSel(emptySelection())}>Cancelar</button></>;
+  const quartets = s.match.quartets.map((q) => <button key={q.id} class={`btn quart ${g.top < 80 ? 'flat' : ''}`} onClick={() => { setSel(emptySelection()); setPanel(undefined); run(() => s.applyQuartet(q), `${q.name} em campo`); }}><span>{q.name}</span><QuartetFaces q={q} players={s.match.players} size={g.top < 80 && g.side ? 27 : g.side && g.side < 200 ? 34 : 40} /></button>);
+  const special = chosen && <><button class="btn" onClick={() => apply(change({ removed: [chosen.id] }))}>Sai sem substituto</button><button class="btn danger" onClick={() => expel(chosen.id)}>Expulso</button><button class="btn" onClick={() => setSel(emptySelection())}>Cancelar</button></>;
   const multi = <><button class="btn start" data-id="confirm" disabled={!pending} onClick={() => pending && apply(change({ swaps: sel.outs.map((o, i) => ({ out: o, in: sel.ins[i] })) }))}>Trocar {sel.outs.length} por {sel.ins.length}</button><button class="btn" onClick={() => setSel(emptySelection())}>Cancelar</button></>;
   const multiBtn = <button class="btn" data-id="multi" onClick={() => setSel(emptySelection(true))}>Múltipla</button>;
 
   return <div class={`game ${g.mode} ${small ? 'small' : ''}`} ref={box}>
     {size.w > 0 && <><div class="bar" style={{ height: g.top }}>
       <button class="btn ic exit" aria-label="Sair do jogo" onClick={() => (s.isRunning ? setPanel('exit') : void closeMatch())}><Icon n="back" /></button>
-      <div class="names" aria-live="polite">{msg && !msg.bad && !small ? <b key={msg.n} class="said">{msg.text}</b> : <><b>{small ? s.match.opponent : `${s.match.teamName} - ${s.match.opponent}`}</b><small data-id="phase">{(small && stopped) || phase}</small></>}</div>
+      <div class="names" aria-live="polite">{msg && !msg.bad && !small ? <b key={msg.n} class="said">{msg.text}</b> : <><b data-id="phase">{phase}</b><small>{stopped ?? (s.isRunning ? 'A contar' : (!small && s.match.competition) || 'Relógio parado')}</small></>}</div>
       <button class={`clock ${s.isRunning ? 'run' : ''}`} disabled={!canToggle} aria-label={s.isRunning ? 'Relógio, tocar para parar' : 'Relógio, tocar para iniciar'} onClick={toggle}><Live f={() => countdown(s.remaining)} /></button>
       <button class="btn adjust" data-id="adjust" disabled={st.phase !== 'inPeriod'} aria-label="Acertar o relógio" onClick={() => setPanel('clock')}><b>±</b>{!small && <span>Acertar</span>}</button>
       <div class="mainbtn">{main}</div>
       <div class="icons">{ic('undo', 'Anular', undo, !s.undoTarget)}{ic('list', 'Histórico', () => setPanel('history'))}{endOrReport}{g.mode !== 'wide' && ic('more', 'Mais', () => setPanel('more'))}</div>
     </div>
+    <div class="strip" style={{ height: g.strip }}><Board s={s} small={small && g.vertical} mark={record} open={setCard} /></div>
     {g.mode === 'tall' && <div class="tools">{sel.multiple ? multi : special ?? <>{multiBtn}<span class="mini"><b class="run"><Live f={() => clock(s.state.currentLineupTime(s.elapsed))} /></b> este cinco</span><span class="mini"><b data-id="count">{st.substitutions.length}</b> subst.</span></>}</div>}
     <div class="mid"><div class="area-wrap" style={{ width: g.courtArea.w, height: g.courtArea.h }}><div class="field-area" style={{ width: g.court.w, height: g.court.h }}><CourtSVG vertical={g.vertical} />{st.slots.map((_, i) => courtCard(i))}</div></div>
       {g.mode === 'wide' && <aside style={{ width: g.side, height: g.courtArea.h }}>{info}{sel.multiple ? <>{multi}<small class="soft">Toca em quem sai e em quem entra. Os números indicam os pares. Podes preparar já a próxima troca e confirmar quando acontecer.</small></> : chosen ? <><b class="outname">Sai {displayName(chosen)}</b><small class="soft">Toca em quem entra, ou:</small>{special}</> : <>{multiBtn}<div class="pair">{formSel}{flyBtn}</div>{alertBtn}<div class="quarts">{quartets}</div></>}</aside>}
@@ -178,13 +209,14 @@ export function Game({ s }: { s: MatchSession }) {
     <div class="toasts" aria-live="polite">{s.warning && <p class="toast bad">{s.warning}</p>}{away && <button class="toast warnc" onClick={() => setAway(undefined)}>{away}</button>}{msg && (msg.bad || small) && <p key={msg.n} class={`toast ${msg.bad ? 'bad' : ''}`}>{msg.text}</p>}
       {g.mode === 'short' && (sel.multiple || chosen) && <div class="toast floating">{sel.multiple ? multi : special}</div>}</div>
 
+    {cardOpen && !s.recovery && <Cards s={s} card={cardOpen} set={setCard} run={run} expel={expel} apply={apply} />}
     {s.recovery && <RecoverySheet s={s} />}
     {panel === 'help' && <Sheet title="Como se usa" onClose={() => setPanel(undefined)}><Help /></Sheet>}
     {panel === 'alerts' && <Sheet title="Cores por tempo em campo" onClose={() => { setPanel(undefined); force(0); }}><AlertSettings /></Sheet>}
     {panel === 'clock' && <ClockSheet s={s} close={() => setPanel(undefined)} />}
     {panel === 'history' && <HistorySheet s={s} close={() => setPanel(undefined)} />}
     {panel === 'report' && <Sheet title="Relatório" wide onClose={() => setPanel(undefined)}><Report s={s} /></Sheet>}
-    {panel === 'more' && <Sheet title="Mais" onClose={() => setPanel(undefined)}>{info}<div class="stack">{g.mode === 'short' && <button class="btn" onClick={() => { setPanel(undefined); setSel(emptySelection(true)); }}>Múltipla</button>}{formSel}{flyBtn}{alertBtn}{quartets}<button class="btn" onClick={() => setPanel('help')}>Como se usa</button></div></Sheet>}
+    {panel === 'more' && <Sheet title="Mais" onClose={() => setPanel(undefined)}>{info}<div class="stack">{small && g.vertical && <div class="pair">{(['us', 'them'] as const).map((t) => <button key={t} class="btn" data-id={`more-timeout-${t}`} disabled={st.phase !== 'inPeriod' || st.period > reg || st.timeoutUsed(t)} onClick={() => { setPanel(undefined); record({ mark: 'timeout', team: t }); }}>{t === 'us' ? 'Desconto nosso' : 'Desconto adv.'}</button>)}</div>}{g.mode === 'short' && <button class="btn" onClick={() => { setPanel(undefined); setSel(emptySelection(true)); }}>Múltipla</button>}{formSel}{flyBtn}{alertBtn}{quartets}<button class="btn" onClick={() => setPanel('help')}>Como se usa</button></div></Sheet>}
     {panel === 'end' && <Sheet title={`Ainda faltam ${countdown(s.remaining)}`} onClose={() => setPanel(undefined)}><div class="stack"><button class="btn main" onClick={() => { setPanel(undefined); run(() => s.endPeriod(), 'Parte terminada'); }}>Terminar a parte</button><button class="btn danger" onClick={() => { setPanel(undefined); run(() => s.endMatch(), 'Jogo terminado'); }}>Terminar o jogo</button></div></Sheet>}
     {panel === 'exit' && <Sheet title="O relógio está a contar" onClose={() => setPanel(undefined)}><div class="stack"><button class="btn main" onClick={() => { if (run(() => s.pause())) void closeMatch(); }}>Parar o relógio e sair</button></div></Sheet>}
   </div>;
@@ -199,7 +231,7 @@ function ClockSheet({ s, close }: { s: MatchSession; close: () => void }) {
     catch (e) { const a = (e as MatchError).affected; if (a) setReview({ target, ids: a }); else setErr((e as Error).message); return false; }
   };
   if (review) return <Sheet title="Rever substituições" onClose={close}><p>Há operações registadas depois de {countdown(review.target)}:</p>
-    <ul class="list">{s.state.operations.filter((o) => review.ids.includes(o.id)).map((o) => <li key={o.id}><b>{countdown(s.state.clock.remaining(o.period, o.at))}</b> {describe(o.change, s.match)}</li>)}</ul>
+    <ul class="list">{history(s.state, s.events).filter((l) => review.ids.includes(l.id)).map((l) => <li key={l.id}><b>{l.clock}</b> {l.title}{l.detail && `: ${l.detail}`}</li>)}</ul>
     <div class="stack"><button class="btn main" onClick={() => go('counted', review.target, true) && close()}>Passar para {countdown(review.target)} e corrigir os tempos</button><button class="btn" onClick={() => go('visual', review.target) && close()}>Corrigir só o relógio</button></div></Sheet>;
   return <Sheet title="Acertar o relógio" onClose={close}><div class="bigclock"><Live f={() => countdown(s.remaining)} /></div>
     <Seg label="O que corrigir" value={mode} onChange={setMode} options={[['counted', 'Relógio e tempos'], ['visual', 'Só o relógio']]} />

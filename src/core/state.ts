@@ -1,4 +1,4 @@
-import { Category, Change, FORMATIONS, Id, LineupStint, Match, MatchError, MatchEvent, Ms, Player, Point, Stint, displayName, dur, sum } from './types';
+import { Category, Change, FORMATIONS, Id, LineupStint, MarkData, Match, MatchError, MatchEvent, Ms, Player, Point, Side, Stint, displayName, dur, sum } from './types';
 
 /** Converte entre tempo efetivo contado e relógio oficial, com as correções visuais. */
 export class ClockMap {
@@ -26,6 +26,13 @@ export class ClockMap {
 export type Phase = 'ready' | 'inPeriod' | 'interval' | 'regulationEnded' | 'finished';
 export interface Operation { id: Id; seq: number; period: number; at: Ms; change: Change; inserted: boolean; preMatch: boolean; edited: boolean }
 
+/** Golo, falta, desconto de tempo ou expulsão do adversário. `lineup` é o cinco que estava em campo. */
+export interface Mark extends MarkData { id: Id; seq: number; period: number; at: Ms; inserted: boolean; edited: boolean; lineup?: LineupStint }
+/** Redução de uma equipa por expulsão: 2 minutos de jogo, ou menos se sofrer um golo em inferioridade. */
+export interface Penalty { id: Id; team: Side; playerID?: Id; period: number; at: Ms; start: Ms; release?: { at: Ms; by: 'goal' | 'entry' } }
+export const PENALTY: Ms = 120_000;
+export const FOUL_LIMIT = 5;
+
 /** Estado do jogo, derivado por completo da ficha e dos eventos. */
 export class MatchState {
   phase: Phase = 'ready';
@@ -50,7 +57,11 @@ export class MatchState {
   lastExit = new Map<Id, Ms>();
   totals = new Map<Id, Ms>();
   operations: Operation[] = [];
+  /** Operações e registos pela ordem em que aconteceram no jogo. */
+  timeline: (Operation | Mark)[] = [];
   voided = new Set<Id>();
+  marks: Mark[] = [];
+  penalties: Penalty[] = [];
   private players: Map<Id, Player>;
 
   constructor(public match: Match) {
@@ -110,6 +121,22 @@ export class MatchState {
     }
     return n;
   }
+  // Marcador, faltas e reduções
+  get regular(): number { return this.match.periodLengths.length; }
+  score(team: Side): number { return this.marks.filter((m) => m.mark === 'goal' && m.team === team).length; }
+  /** Faltas acumuladas. As da última parte continuam a contar no prolongamento. */
+  fouls(team: Side, period = this.period): number {
+    const from = Math.min(period, this.regular);
+    return this.marks.filter((m) => m.mark === 'foul' && m.team === team && m.period >= from && m.period <= period).length;
+  }
+  timeoutUsed(team: Side, period = this.period): boolean { return this.marks.some((m) => m.mark === 'timeout' && m.team === team && m.period === period); }
+  waiting(p: Penalty, live: Ms): Ms { return Math.max(0, Math.min(p.start + PENALTY, p.release?.at ?? Infinity) - this.totalPlayed(live)); }
+  /** Reduções ainda a contar, da que acaba primeiro para a última. */
+  serving(team: Side, live: Ms): Penalty[] { return this.penalties.filter((p) => p.team === team && this.waiting(p, live) > 0).sort((a, b) => this.waiting(a, live) - this.waiting(b, live)); }
+  /** Lugares vazios que já podem ser ocupados. */
+  ready(live: Ms): number { return Math.max(0, 5 - this.onCourt.length - this.serving('us', live).length); }
+  strength(live: Ms): [number, number] { return [this.onCourt.length, 5 - this.serving('them', live).length]; }
+
   get substitutions(): Operation[] { return this.operations.filter((o) => !o.preMatch && o.change.swaps.length > 0); }
 
   get category(): Category {
@@ -127,15 +154,18 @@ export class MatchState {
 
   /** Valida por completo antes de alterar: ou tudo ou nada. */
   validate(c: Change): void {
-    if (!c.swaps.length && !c.removed.length && !c.added.length && c.flyingGoalkeeper === undefined) throw new MatchError('Não há nenhuma alteração para aplicar.');
+    const banned = c.banned ?? [];
+    if (!c.swaps.length && !c.removed.length && !c.added.length && !banned.length && c.flyingGoalkeeper === undefined) throw new MatchError('Não há nenhuma alteração para aplicar.');
     const outs = [...c.swaps.map((s) => s.out), ...c.removed], ins = [...c.swaps.map((s) => s.in), ...c.added];
-    if (new Set([...outs, ...ins]).size !== outs.length + ins.length) throw new MatchError('O mesmo jogador aparece mais do que uma vez.');
+    if (new Set([...outs, ...ins, ...banned]).size !== outs.length + ins.length + banned.length) throw new MatchError('O mesmo jogador aparece mais do que uma vez.');
     for (const i of outs) if (!this.isOnCourt(i)) throw new MatchError(`${this.name(i)} não está em campo nesse instante.`);
     for (const i of ins) {
       if (!this.players.has(i)) throw new MatchError('O jogador não está convocado.');
       if (this.isOnCourt(i)) throw new MatchError(`${this.name(i)} já está em campo nesse instante.`);
       if (this.expelled.has(i)) throw new MatchError(`${this.name(i)} foi expulso e não pode voltar a entrar.`);
     }
+    for (const i of banned) if (!this.bench.includes(i)) throw new MatchError(`${this.name(i)} não está no banco nesse instante.`);
+    if (c.keeper && (!this.isOnCourt(c.keeper) || outs.includes(c.keeper))) throw new MatchError(`${this.name(c.keeper)} não está em campo nesse instante.`);
     if (this.onCourt.length - outs.length + ins.length > 5) throw new MatchError('Não podem estar mais de cinco jogadores em campo.');
   }
 
@@ -161,6 +191,8 @@ export class MatchState {
       this.bench.splice(this.bench.indexOf(id), 1);
       this.start(id, op.at, op.period, op.id);
     }
+    for (const id of c.banned ?? []) { this.expelled.add(id); this.bench.splice(this.bench.indexOf(id), 1); }
+    if (c.keeper) this.flying = c.keeper;
     if (c.flyingGoalkeeper !== undefined) this.forcedFlying = c.flyingGoalkeeper;
     else if ([...c.swaps.map((s) => s.in), ...c.added].some((i) => this.isGk(i))) this.forcedFlying = false;
     this.refreshFlying();
@@ -208,6 +240,31 @@ export class MatchState {
   }
 }
 
+/**
+ * Reduções por expulsão, pelas Leis do Jogo (Lei 3): cada uma dura 2 minutos de tempo de jogo; um golo da equipa
+ * com mais jogadores termina a mais antiga do adversário, e só essa. Em igualdade, ou se marcar quem tem menos, nada muda.
+ */
+function penaltiesOf(s: MatchState): Penalty[] {
+  const all: Penalty[] = [], abs = (p: number, at: Ms) => s.playedBefore(p) + at;
+  const active = (team: Side, t: Ms) => all.filter((x) => x.team === team && !x.release && x.start + PENALTY > t);
+  let court = 5;
+  for (const x of s.timeline) {
+    const t = abs(x.period, x.at);
+    if ('change' in x) {
+      const c = x.change;
+      if (c.expelled) for (const id of c.removed) all.push({ id: x.id, team: 'us', playerID: id, period: x.period, at: x.at, start: t });
+      court += c.added.length - c.removed.length;
+      // Entrou alguém antes do tempo: a redução mais antiga deixa de contar.
+      for (const p of active('us', t).slice(0, Math.max(0, active('us', t).length - (5 - court)))) p.release = { at: t, by: 'entry' };
+    } else if (x.mark === 'expulsion') all.push({ id: x.id, team: 'them', period: x.period, at: x.at, start: t });
+    else if (x.mark === 'goal') {
+      const other: Side = x.team === 'us' ? 'them' : 'us', down = active(other, t);
+      if (down.length > active(x.team, t).length) down[0].release = { at: t, by: 'goal' };
+    }
+  }
+  return all;
+}
+
 /** Quarteto de jogadores de campo; só em 5x5 com guarda-redes. */
 export const quartetOf = (l: LineupStint): Id[] | undefined => (l.category === 'standard' && l.goalkeeper ? l.ids.filter((i) => i !== l.goalkeeper) : undefined);
 
@@ -216,9 +273,9 @@ export function replay(match: Match, input: MatchEvent[]): MatchState {
   const s = new MatchState(match), events = [...input].sort((a, b) => a.seq - b.seq), byID = new Map(events.map((e) => [e.id, e]));
   for (const e of events) if (e.k.t === 'void') s.voided.add(e.k.target);
   const changes = new Map<Id, Change>(), times = new Map<Id, Ms>(), edited = new Set<Id>();
-  type Step = { at: Ms; seq: number; op?: Operation; layout?: { order: (Id | null)[]; points: Point[] } };
+  type Step = { at: Ms; seq: number; op?: Operation; mark?: Mark; paused?: boolean; layout?: { order: (Id | null)[]; points: Point[] } };
   const raw: { seq: number; id: Id; k: Extract<MatchEvent['k'], { t: 'lineup' }> }[] = [], steps = new Map<number, Step[]>();
-  const layouts: { p: number; step: Step }[] = [];
+  const layouts: { p: number; step: Step }[] = [], marks: { seq: number; id: Id; k: Extract<MatchEvent['k'], { t: 'mark' }> }[] = [], data = new Map<Id, MarkData>();
 
   // 1. Relógio e fases, por ordem de registo.
   for (const e of events) {
@@ -241,6 +298,12 @@ export function replay(match: Match, input: MatchEvent[]): MatchState {
         break;
       case 'recover': s.base = k.chosen; s.running = k.resumed; s.runningSince = k.resumed ? e.wall : undefined; break;
       case 'lineup': raw.push({ seq: e.seq, id: e.id, k }); changes.set(e.id, k.change); times.set(e.id, k.at); break;
+      case 'mark': marks.push({ seq: e.seq, id: e.id, k }); data.set(e.id, k.data); times.set(e.id, k.at); break;
+      case 'markEdit': {
+        // Indicar quem marcou completa o registo; só mudar o instante ou a equipa é uma correção.
+        if (times.get(k.target) !== k.at || data.get(k.target)?.team !== k.data.team) edited.add(k.target);
+        data.set(k.target, k.data); times.set(k.target, k.at);
+      } break;
       case 'edit': changes.set(k.target, k.change); times.set(k.target, k.at); edited.add(k.target); break;
       case 'void': {
         const t = byID.get(k.target);
@@ -266,6 +329,13 @@ export function replay(match: Match, input: MatchEvent[]): MatchState {
     if (r.k.period < 1 || r.k.period > s.period) throw new MatchError(range);
     push(r.k.period, { at, seq: r.seq, op: { id: r.id, seq: r.seq, period: r.k.period, at, change: changes.get(r.id)!, inserted: r.k.inserted, preMatch: r.k.preMatch, edited: edited.has(r.id) } });
   }
+  for (const r of marks) {
+    if (r.k.period < 1 || r.k.period > s.period) throw new MatchError(range);
+    const at = times.get(r.id)!, before = (steps.get(r.k.period) ?? []).filter((x) => x.at === at && x.seq < r.seq);
+    // Um golo registado com o relógio parado foi antes das trocas feitas nessa paragem, exceto se houve uma expulsão (livre ou penálti a seguir).
+    const first = r.k.data.mark === 'goal' && r.k.paused && !before.some((x) => x.op?.change.expelled || x.mark?.mark === 'expulsion') ? Math.min(r.seq, ...before.filter((x) => x.op).map((x) => x.seq - 0.5)) : r.seq;
+    push(r.k.period, { at, seq: first, mark: { ...data.get(r.id)!, id: r.id, seq: r.seq, period: r.k.period, at, inserted: r.k.inserted, edited: edited.has(r.id) } });
+  }
   for (const l of layouts) if (l.p <= s.period) push(l.p, l.step);
   for (let p = 1; p <= s.period; p++) {
     const end = s.ended.get(p) ?? s.base;
@@ -276,6 +346,12 @@ export function replay(match: Match, input: MatchEvent[]): MatchState {
       if (step.op) {
         if (step.at < 0 || step.at > end) throw new MatchError(range);
         s.apply(step.op);
+        s.timeline.push(step.op);
+      } else if (step.mark) {
+        if (step.at < 0 || step.at > end) throw new MatchError(range);
+        const m = { ...step.mark, lineup: s.openLineup && { ...s.openLineup } };
+        s.marks.push(m);
+        s.timeline.push(m);
       } else if (step.layout) {
         const o = step.layout.order.filter((x) => x !== null);
         if (o.length === s.onCourt.length && o.every((x) => s.isOnCourt(x!))) s.slots = [...step.layout.order];
@@ -284,5 +360,6 @@ export function replay(match: Match, input: MatchEvent[]): MatchState {
     }
     if (s.ended.has(p)) { for (const id of s.onCourt) s.close(id, end, p, undefined, 0); s.closeLineup(end); }
   }
+  s.penalties = penaltiesOf(s);
   return s;
 }

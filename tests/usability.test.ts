@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Boxes, dropTarget, expulsionWaits } from '../src/core/interact';
+import { Boxes, dropTarget, vacancies } from '../src/core/interact';
 import { fromScreen, gameLayout, toScreen } from '../src/core/layout';
 import { demoMatch, demoTeam } from '../src/core/demo';
 import { change } from '../src/core/types';
@@ -24,7 +24,7 @@ it('campo virado: ida e volta dão a mesma posição', () => {
   }
 });
 it('expulsão: 2 minutos de tempo de jogo, mesmo com intervalo pelo meio', () => {
-  let now = 0; const s = new MatchSession(demoMatch(demoTeam(), 1.8e12, 'B'), [], undefined, undefined, { now: () => now }), w = () => expulsionWaits(s.state, s.elapsed);
+  let now = 0; const s = new MatchSession(demoMatch(demoTeam(), 1.8e12, 'B'), [], undefined, undefined, { now: () => now }), w = () => vacancies(s.state, s.elapsed);
   expect(w()).toEqual([]);
   s.start(); now += 1_150_000; s.apply(change({ removed: [s.state.slots[2]!], expelled: true })); expect(w()).toEqual([120_000]);
   now += 50_000; s.tick(); if (s.state.phase === 'inPeriod') s.endPeriod(); expect(s.state.phase).toBe('interval'); expect(w()).toEqual([70_000]);

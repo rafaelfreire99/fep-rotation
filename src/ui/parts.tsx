@@ -85,7 +85,7 @@ export function AlertSettings() {
 export function Help() {
   const rows: [string, string][] = [['Iniciar e parar', 'Toca no relógio ou no botão grande. Com teclado, usa a barra de espaço.'], ['Substituir', 'Arrasta quem entra para cima de quem sai. Também podes tocar num e depois no outro.'],
     ['Trocar vários', 'Toca em Múltipla, escolhe quem sai e quem entra e confirma. Podes preparar a troca antes de acontecer.'], ['Guarda-redes avançado', 'Arrasta o jogador de campo para cima do guarda-redes.'],
-    ['Enganei-me', 'Toca em Anular. Para trocas mais antigas, abre o Histórico e toca na linha.'], ['Acertar o tempo', 'Toca em ±, ao lado do relógio.'], ['Expulsão', 'Toca no jogador em campo e escolhe Expulso. O lugar vazio conta os 2 minutos.'],
+    ['Enganei-me', 'Toca em Anular. Para trocas mais antigas, abre o Histórico e toca na linha.'], ['Acertar o tempo', 'Toca em ±, ao lado do relógio.'], ['Golos, faltas e descontos', 'Um toque na faixa por baixo do relógio. Nos golos nossos, escolhe depois quem marcou. Golos e descontos param o relógio.'], ['Expulsão', 'Toca em Expulsão, na equipa certa, ou no jogador em campo. Os 2 minutos contam só com o relógio a andar. Se quem tem mais jogadores marcar, a app avisa que já pode entrar um.'],
     ['Lado do campo', 'Vira sozinho na 2.ª parte. Para mudar à mão, Estrutura > Virar o campo.'], ['Antes do jogo', 'Nas definições do dispositivo, põe o bloqueio automático em Nunca e ativa um modo de concentração.']];
   return <dl class="help">{rows.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>;
 }

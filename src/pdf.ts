@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
-import { MatchEvent, Ms, clock, dur } from './core/types';
+import { MatchEvent, Ms, clock, countdown, dur } from './core/types';
 import type { MatchState } from './core/state';
-import { LineupStats, integrity, playerStats, quartetStats, quintetStats } from './core/stats';
+import { LineupStats, goals, integrity, playerStats, quartetStats, quintetStats } from './core/stats';
 
 const COLORS = ['#2a78d6', '#eb6834', '#1baf7a'];
 export const periodColor = (p: number) => COLORS[Math.min(p, 3) - 1];
@@ -22,8 +22,21 @@ export function reportPDF(s: MatchState, _: MatchEvent[], live: Ms): ArrayBuffer
   text([s.match.competition, s.match.label, new Date(s.match.date).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(', '), L, 10); y += 14;
   text(`Tempo efetivo ${clock(total)}, ${s.substitutions.length} substituições, soma dos tempos individuais ${clock(integrity(s, live).players)}`, L, 10, { color: '#4c5966' }); y += 8;
 
+  const gs = goals(s), pname = (p: number) => (p <= s.match.periodLengths.length ? `${p}.ª parte` : `Prolong. ${p - s.match.periodLengths.length}`), when = (x: { period: number; at: Ms }) => `${pname(x.period)}, ${countdown(s.clock.remaining(x.period, x.at))}`;
+  const reds = s.timeline.flatMap((x): { x: { period: number; at: Ms }; who: string }[] => ('change' in x ? (x.change.expelled ? [...x.change.removed, ...(x.change.banned ?? [])].map((i) => ({ x, who: s.name(i) })) : []) : x.mark === 'expulsion' ? [{ x, who: s.match.opponent }] : []));
+  if (s.marks.length || reds.length) {
+    heading(`Resultado: ${s.score('us')}-${s.score('them')}`);
+    for (const g of gs) { space(15); text(`${g.us}-${g.them}`, L, 9.5, { bold: true }); text(fit(g.who, 180), L + 40, 9.5); text(when(g.m), L + 235, 9.5); text(g.situation, L + 340, 9.5); y += 15; }
+    y += 4;
+    for (const [side, name] of [['us', s.match.teamName], ['them', s.match.opponent]] as const) {
+      space(15); const to = s.marks.filter((m) => m.mark === 'timeout' && m.team === side).map(when).join(' e ');
+      text(fit(`${name}: faltas ${played.map((p) => s.marks.filter((m) => m.mark === 'foul' && m.team === side && m.period === p.number).length).join(' + ')}${to ? `; desconto de tempo na ${to}` : ''}`, 510), L, 9.5); y += 15;
+    }
+    for (const r of reds) { space(15); text(fit(`Expulsão: ${r.who}, ${when(r.x)}`, 510), L, 9.5); y += 15; }
+  }
+  space(60 + stats.length * 16);
   heading('Jogadores');
-  const flying = stats.some((p) => p.flying > 0), cols: [string, (p: (typeof stats)[0]) => string][] = [['Total', (p) => clock(p.total)], ...played.map((q): [string, (p: (typeof stats)[0]) => string] => [`P${q.number}`, (p) => clock(p.byPeriod[q.number - 1])]),
+  const flying = stats.some((p) => p.flying > 0), cols: [string, (p: (typeof stats)[0]) => string][] = [['Total', (p) => clock(p.total)], ...(gs.length ? [['Golos', (p: (typeof stats)[0]) => (p.goals ? String(p.goals) : '-')], ['+/-', (p: (typeof stats)[0]) => (p.total ? `${p.scored > p.conceded ? '+' : ''}${p.scored - p.conceded}` : '-')]] as [string, (p: (typeof stats)[0]) => string][] : []), ...played.map((q): [string, (p: (typeof stats)[0]) => string] => [`P${q.number}`, (p) => clock(p.byPeriod[q.number - 1])]),
     ['Uso', (p) => `${Math.round(p.usage)} %`], ['Entr.', (p) => String(p.entries)], ['Rot.', (p) => String(p.rotations)], ['Média', (p) => clock(p.average)], ['Máx.', (p) => clock(p.longest)], ['Mín.', (p) => clock(p.shortest)], ...(flying ? [['GR av.', (p: (typeof stats)[0]) => (p.flying ? clock(p.flying) : '-')] as [string, (p: (typeof stats)[0]) => string]] : [])];
   const step = (R - 175) / cols.length, X = (i: number) => 175 + step * (i + 1);
   cols.forEach(([h], i) => text(h, X(i), 8.5, { align: 'right', color: '#4c5966' })); y += 5;
@@ -43,9 +56,10 @@ export function reportPDF(s: MatchState, _: MatchEvent[], live: Ms): ArrayBuffer
   }
   const list = (h: string, rows: LineupStats[]) => {
     space(60 + Math.min(rows.length, 15) * 14); heading(h);
-    (['Tempo', '% jogo', 'Usos', 'Média'] as const).forEach((c, i) => text(c, 400 + i * 51.6, 8.5, { align: 'right', color: '#4c5966' })); y += 13;
+    (['Tempo', '% jogo', 'Usos', 'Média'] as const).forEach((c, i) => text(c, 400 + i * 51.6, 8.5, { align: 'right', color: '#4c5966' })); if (gs.length) text('Golos', 352, 8.5, { align: 'right', color: '#4c5966' }); y += 13;
     for (const r of rows.slice(0, 15)) {
-      text(fit(r.names.join(', ') + (r.category === 'standard' ? '' : ` (${r.situation})`), 325), L, 9);
+      text(fit(r.names.join(', ') + (r.category === 'standard' ? '' : ` (${r.situation})`), gs.length ? 270 : 325), L, 9);
+      if (gs.length) text(`${r.scored}-${r.conceded}`, 352, 9, { align: 'right' });
       [clock(r.total), `${Math.round(r.share)} %`, String(r.uses), clock(r.average)].forEach((c, i) => text(c, 400 + i * 51.6, 9, { align: 'right', bold: i === 0 })); y += 14;
     }
   };

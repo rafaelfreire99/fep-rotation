@@ -29,10 +29,17 @@ O modelo é gerado por `scripts/template.py`.
 | Iniciar e parar | Toca no relógio ou no botão grande. Com teclado, barra de espaço |
 | Acertar o relógio | Toca em **±** |
 | Anular | **Anular**, ou Z no teclado |
+| Golo | Toca no nome da equipa, na faixa por baixo do relógio. Nos nossos, escolhe quem marcou |
+| Falta, desconto de tempo | Toca em **Faltas** ou **Desconto** na equipa certa. À 5.ª falta o botão fica amarelo |
+| Expulsão do adversário | **Expulsão**, do lado dele |
 | Expulsão ou inferioridade | Toca no jogador em campo e escolhe. Depois de uma expulsão, o lugar vazio conta os 2 minutos |
 | Virar o campo | **Estrutura > Virar o campo**. Na 2.ª parte vira sozinho |
 | Mudar os limites das cores | Botão com o amarelo e o vermelho, ou **Definições**. De origem: amarelo aos 2 minutos seguidos em campo, vermelho aos 3 |
 | Corrigir ou inserir uma substituição | **Histórico** |
+
+### Expulsões
+
+Os 2 minutos contam só com o relógio a andar e passam de uma parte para a outra. Cada expulso tem a sua contagem. Um golo de quem tem mais jogadores termina a contagem mais antiga do outro lado, e só essa; em igualdade (4x4, 3x3), ou se marcar quem tem menos, nada muda. Um suplente expulso não reduz a equipa. Fonte: Leis do Jogo de Futsal 2025/26, Lei 3.
 
 ## Dados
 

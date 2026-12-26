@@ -1,4 +1,4 @@
-import { Change, Checkpoint, FORMATIONS, FormationKey, Id, Kind, Match, MatchError, MatchEvent, Mode, Ms, Point, Position, Quartet, Swap, change, displayName, uid } from './types';
+import { Change, Checkpoint, FORMATIONS, FormationKey, Id, Kind, MarkData, Match, MatchError, MatchEvent, Mode, Ms, Point, Position, Quartet, Swap, change, displayName, uid } from './types';
 import { MatchState, Operation, replay } from './state';
 
 export interface TimeSource { now(): Ms }
@@ -136,7 +136,7 @@ export class MatchSession {
     if (applied === 0) return;
     let moved: { id: Id; from: Ms; to: Ms }[] = [];
     if (mode === 'counted') {
-      const affected = s.operations.filter((o) => o.period === s.period && o.at > e - applied);
+      const affected = s.timeline.filter((o) => o.period === s.period && o.at > e - applied);
       if (affected.length && !moveOperations) throw new MatchError('A correção recua para antes de operações já registadas.', affected.map((o) => o.id));
       moved = affected.map((o) => ({ id: o.id, from: o.at, to: e - applied }));
     }
@@ -147,9 +147,9 @@ export class MatchSession {
   resolveRecovery(remaining: Ms, resume: boolean): void {
     const r = this.recovery, s = this.state;
     if (!r) return;
-    const last = Math.max(0, ...s.operations.filter((o) => o.period === s.period).map((o) => o.at));
+    const last = Math.max(0, ...s.timeline.filter((o) => o.period === s.period).map((o) => o.at));
     const chosen = Math.min(s.maxElapsed, Math.max(0, s.periodLength + s.clockOffset - remaining));
-    if (chosen < last) throw new MatchError('O tempo indicado é anterior à última substituição registada.');
+    if (chosen < last) throw new MatchError('O tempo indicado é anterior ao último registo do jogo.');
     this.commit([{ t: 'recover', confirmed: r.confirmed, estimated: r.estimated, chosen, gap: r.gap, resumed: resume && chosen < s.maxElapsed }], r.confirmed);
     this.recovery = undefined;
     this.saveCheckpoint();
@@ -162,6 +162,50 @@ export class MatchSession {
     if (s.phase === 'finished' || s.phase === 'regulationEnded') throw new MatchError('O jogo terminou. Usa o histórico para corrigir substituições.');
     const at = s.phase === 'inPeriod' ? this.elapsed : 0;
     this.commit([{ t: 'lineup', period: s.period, at, change: c, inserted: false, preMatch: s.phase === 'ready' }], at);
+  }
+  /** Com o relógio a contar, golos, descontos e expulsões também o param: a bola está fora de jogo. */
+  private stopping(kinds: Kind[], at: Ms): void { this.commit(this.state.running ? [{ t: 'pause' }, ...kinds] : kinds, at); }
+  /** Regista um golo, uma falta, um desconto de tempo ou uma expulsão do adversário. */
+  mark(data: MarkData): MatchEvent {
+    const s = this.state, between = data.mark === 'expulsion' && (s.phase === 'interval' || s.phase === 'ready');
+    if (s.phase !== 'inPeriod' && !between) throw new MatchError(s.phase === 'ready' ? 'O jogo ainda não começou.' : 'A parte terminou. Usa o histórico para inserir o que faltou.');
+    if (data.mark === 'timeout') this.allowTimeout(data, s.period);
+    const at = s.phase === 'inPeriod' ? this.elapsed : 0, k: Kind = { t: 'mark', period: s.period, at, data, inserted: false, paused: !s.running };
+    if (data.mark === 'foul') this.commit([k], at); else this.stopping([k], at);
+    return this.events[this.events.length - 1];
+  }
+  private allowTimeout(d: MarkData, period: number, except?: Id): void {
+    if (period > this.state.regular) throw new MatchError('No prolongamento não há descontos de tempo.');
+    if (this.state.marks.some((m) => m.id !== except && m.mark === 'timeout' && m.team === d.team && m.period === period)) throw new MatchError(`${d.team === 'us' ? 'A equipa' : 'O adversário'} já usou o desconto desta parte.`);
+  }
+  insertMark(data: MarkData, period: number, at: Ms): void {
+    this.within(period, at);
+    if (data.mark === 'timeout') this.allowTimeout(data, period);
+    this.commit([{ t: 'mark', period, at, data, inserted: true, paused: true }]);
+  }
+  editMark(id: Id, data: MarkData, at: Ms): void {
+    const m = this.state.marks.find((x) => x.id === id);
+    if (!m) throw new MatchError('Registo não encontrado.');
+    if (m.at !== at) this.within(m.period, at);
+    this.commit([{ t: 'markEdit', target: id, data, at }]);
+  }
+  /**
+   * Expulsa um jogador, em campo ou no banco. Se for quem está na baliza, `goal` diz quem a ocupa: um guarda-redes
+   * do banco (`in`, por troca com `out`) ou um jogador que já está em campo (`keeper`).
+   */
+  expel(id: Id, goal?: { in: Id; out: Id } | { keeper: Id }): void {
+    const s = this.state;
+    if (s.phase === 'finished' || s.phase === 'regulationEnded') throw new MatchError('O jogo terminou. Usa o histórico para inserir o que faltou.');
+    const at = s.phase === 'inPeriod' ? this.elapsed : 0, k = s.slots.indexOf(id), kinds: Kind[] = [];
+    const c = k < 0 ? change({ banned: [id], expelled: true }) : change({ removed: [id], expelled: true, swaps: goal && 'in' in goal ? [{ out: goal.out, in: goal.in }] : [], ...(goal && 'keeper' in goal ? { keeper: goal.keeper } : {}) });
+    kinds.push({ t: 'lineup', period: s.period, at, change: c, inserted: false, preMatch: s.phase === 'ready' });
+    if (k >= 0 && goal) {
+      // Quem fica na baliza ocupa o lugar do expulso; o lugar vazio passa a ser o do jogador que saiu dali.
+      const order = [...s.slots], j = order.indexOf('in' in goal ? goal.out : goal.keeper);
+      order[k] = 'in' in goal ? goal.in : goal.keeper; order[j] = null;
+      kinds.push({ t: 'layout', order, points: s.points });
+    }
+    this.stopping(kinds, at);
   }
   substitute(swaps: Swap[]): void { this.apply(change({ swaps })); }
   applyQuartet(q: Quartet): void { this.substitute(quartetSwaps(q, this.state)); }
@@ -181,12 +225,15 @@ export class MatchSession {
 
   // Anulação e correção do histórico
   get undoTarget(): MatchEvent | undefined {
+    let named: Id | undefined; // indicar o marcador faz parte do mesmo gesto: anular retira o golo
     for (const e of [...this.events].reverse()) {
-      if (this.state.voided.has(e.id)) continue;
-      if (['lineup', 'edit', 'periodEnded', 'periodAdded', 'matchEnded', 'correct'].includes(e.k.t)) return e;
+      if (this.state.voided.has(e.id) || (e.k.t === 'markEdit' && this.state.voided.has(e.k.target))) continue;
+      if (named) { if (e.id === named) return e; if (e.k.t === 'markEdit' && e.k.target === named || e.k.t === 'pause' || e.k.t === 'start' || e.k.t === 'layout') continue; break; }
+      if (e.k.t === 'markEdit') { named = e.k.target; continue; }
+      if (['lineup', 'edit', 'mark', 'markEdit', 'periodEnded', 'periodAdded', 'matchEnded', 'correct'].includes(e.k.t)) return e;
       if (e.k.t === 'recover' || (e.k.t === 'periodStarted' && e.period > 1)) return undefined;
     }
-    return undefined;
+    return named ? [...this.events].reverse().find((e) => e.k.t === 'markEdit' && !this.state.voided.has(e.id)) : undefined;
   }
   undo(): MatchEvent {
     const t = this.undoTarget;
@@ -199,7 +246,7 @@ export class MatchSession {
     if (!o) throw new MatchError('Operação não encontrada.');
     return o;
   }
-  void(id: Id): void { this.operation(id); this.commit([{ t: 'void', target: id }]); }
+  void(id: Id): void { if (!this.state.marks.some((m) => m.id === id)) this.operation(id); this.commit([{ t: 'void', target: id }]); }
   edit(id: Id, c: Change, at: Ms): void {
     const o = this.operation(id);
     if (o.at === at && JSON.stringify(o.change) === JSON.stringify(c)) return;

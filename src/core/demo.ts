@@ -28,6 +28,13 @@ export function demoPlay(m: Match, store?: MatchStore): MatchSession {
       if (p === 2 && s.remaining < 180_000 && st.hasGoalkeeper) { s.substitute([{ out: st.onCourt.find((i) => st.isGk(i))!, in: bench[rnd(bench.length)] }]); continue; }
       const n = [1, 1, 2, 1, 4][rnd(5)], o = rnd(court.length), b = rnd(bench.length);
       s.substitute([...Array(n).keys()].map((i) => ({ out: court[(o + i) % court.length], in: bench[(b + i) % bench.length] })));
+      if (rnd(4) === 0) s.mark({ mark: 'foul', team: rnd(2) ? 'us' : 'them' });
+      if (rnd(8) === 0) {
+        now += 6_000 + rnd(9_000); s.tick();
+        if (!s.isRunning) break;
+        const us = rnd(5) < 3, field = s.state.onCourt.filter((i) => !s.state.isGk(i));
+        s.mark({ mark: 'goal', team: us ? 'us' : 'them', playerID: us ? field[rnd(field.length)] : undefined }); now += 25_000; s.start();
+      } else if (s.remaining < 600_000 && !s.state.timeoutUsed('us')) { s.mark({ mark: 'timeout', team: 'us' }); now += 60_000; s.start(); }
       if (rnd(3) === 0) { s.pause(); now += 8_000 + rnd(20_000); s.start(); }
     }
     s.endPeriod(); now += 600_000;
