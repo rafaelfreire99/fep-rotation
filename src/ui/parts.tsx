@@ -80,3 +80,12 @@ export function AlertSettings() {
     <button class="check" role="switch" aria-checked={settings.alertGk} onClick={() => (settings.alertGk = !settings.alertGk)}><i />Aplicar também aos guarda-redes</button>
     <p class="soft">Conta o tempo seguido em campo desde a última entrada, com o relógio a andar.</p></div>;
 }
+
+/** Resumo dos gestos do ecrã de jogo. */
+export function Help() {
+  const rows: [string, string][] = [['Iniciar e parar', 'Toca no relógio ou no botão grande. Com teclado, usa a barra de espaço.'], ['Substituir', 'Arrasta quem entra para cima de quem sai. Também podes tocar num e depois no outro.'],
+    ['Trocar vários', 'Toca em Múltipla, escolhe quem sai e quem entra e confirma. Podes preparar a troca antes de acontecer.'], ['Guarda-redes avançado', 'Arrasta o jogador de campo para cima do guarda-redes.'],
+    ['Enganei-me', 'Toca em Anular. Para trocas mais antigas, abre o Histórico e toca na linha.'], ['Acertar o tempo', 'Toca em ±, ao lado do relógio.'], ['Expulsão', 'Toca no jogador em campo e escolhe Expulso. O lugar vazio conta os 2 minutos.'],
+    ['Lado do campo', 'Vira sozinho na 2.ª parte. Para mudar à mão, Estrutura > Virar o campo.'], ['Antes do jogo', 'Nas definições do dispositivo, põe o bloqueio automático em Nunca e ativa um modo de concentração.']];
+  return <dl class="help">{rows.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>;
+}

@@ -55,6 +55,9 @@ const get = (k: string) => { try { return localStorage.getItem(k); } catch { ret
 export const settings = {
   get theme(): string { return get('fep:theme') ?? 'dark'; },
   set theme(v: string) { set('fep:theme', v); applyTheme(); refresh(); },
+  /** Jogos terminados já incluídos numa cópia de segurança. */
+  get saved(): string[] { try { return JSON.parse(get('fep:saved') ?? '[]'); } catch { return []; } },
+  set saved(v: string[]) { set('fep:saved', JSON.stringify(v)); refresh(); },
   /** Segundos em campo sem sair a partir dos quais o cartão fica amarelo ou vermelho; 0 desliga. */
   get yellow(): number { return Number(get('fep:yellow') ?? 120); },
   set yellow(v: number) { set('fep:yellow', String(v)); refresh(); },

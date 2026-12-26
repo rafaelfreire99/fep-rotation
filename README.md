@@ -26,8 +26,11 @@ O modelo é gerado por `scripts/template.py`.
 | Trocar vários | **Múltipla**, toca em quem sai e em quem entra, **Trocar** |
 | Guarda-redes avançado | Arrasta o jogador de campo para cima do guarda-redes. O cartão mostra **GR** |
 | Mudar posições | Arrasta dentro do campo, ou usa **Estrutura** |
-| Acertar o relógio | Toca no relógio |
-| Expulsão ou inferioridade | Toca no jogador em campo e escolhe |
+| Iniciar e parar | Toca no relógio ou no botão grande. Com teclado, barra de espaço |
+| Acertar o relógio | Toca em **±** |
+| Anular | **Anular**, ou Z no teclado |
+| Expulsão ou inferioridade | Toca no jogador em campo e escolhe. Depois de uma expulsão, o lugar vazio conta os 2 minutos |
+| Virar o campo | **Estrutura > Virar o campo**. Na 2.ª parte vira sozinho |
 | Mudar os limites das cores | Botão com o amarelo e o vermelho, ou **Definições**. De origem: amarelo aos 2 minutos seguidos em campo, vermelho aos 3 |
 | Corrigir ou inserir uma substituição | **Histórico** |
 

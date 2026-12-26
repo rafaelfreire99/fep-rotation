@@ -3,7 +3,7 @@ import { FORMATIONS, FormationKey, Id, Match, POSITIONS, Player, Position, Quart
 import * as db from '../db';
 import { share } from '../share';
 import { Summary, ask, attempt, go, installDemo, installed, isApple, notify, openMatch, refresh, reload, settings, useApp } from './app';
-import { AlertSettings, Icon, Photo, QuartetFaces, Seg, Sheet, Tile } from './parts';
+import { AlertSettings, Help, Icon, Photo, QuartetFaces, Seg, Sheet, Tile } from './parts';
 import { CourtSVG } from './game';
 import { ImportButton } from './import';
 
@@ -25,9 +25,11 @@ export function InstallHint() {
 
 export function Home() {
   const a = useApp(), now = a.matches.filter((m) => m.started && m.phase !== 'finished'), next = a.matches.filter((m) => !m.started && !m.damaged), done = a.matches.filter((m) => m.phase === 'finished').slice(0, 4);
+  const unsaved = a.matches.filter((m) => m.phase === 'finished' && m.match.competition !== 'Jogo de demonstração' && !settings.saved.includes(m.match.id)).length;
   const group = (t: string, l: Summary[]) => l.length > 0 && <section><h2>{t}</h2>{l.map((s) => <MatchRow key={s.match.id} s={s} />)}</section>;
   return <main class="page"><h1>FEP Rotation</h1><InstallHint />
     {a.update && <div class="hint"><b>Há uma versão nova</b><p>Os teus dados mantêm-se.</p><button class="btn main" onClick={a.update}>Atualizar agora</button></div>}
+    {unsaved > 0 && <div class="hint"><b>{unsaved === 1 ? 'Há 1 jogo sem cópia de segurança' : `Há ${unsaved} jogos sem cópia de segurança`}</b><p>Se a app for apagada, perdem-se.</p><button class="btn" onClick={() => go({ v: 'settings' })}>Guardar cópia</button></div>}
     {a.teams.length > 0 ? <button class="btn main huge" onClick={() => go({ v: 'setup' })}><Icon n="plus" /> Novo jogo</button>
       : <section class="empty"><p>Começa por criar uma equipa com os jogadores e as fotografias.</p><div class="row"><button class="btn main" onClick={() => go({ v: 'teams' })}>Criar equipa</button><button class="btn" onClick={() => attempt(installDemo)}>Experimentar com dados fictícios</button></div></section>}
     {group('A decorrer', now)}{group('Por iniciar', next)}{group('Últimos jogos', done)}</main>;
@@ -125,9 +127,17 @@ function Crop({ src, close, done }: { src: string; close: () => void; done: (d: 
 export function Setup() {
   const a = useApp(), [step, setStep] = useState(0), [teamID, setTeam] = useState(a.teams[0]?.id), t = a.teams.find((x) => x.id === teamID);
   const [f, setF] = useState({ opponent: '', competition: '', label: '', minutes: 20, periods: 2, date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) });
-  const [called, setCalled] = useState<Id[]>(() => t?.players.map((p) => p.id) ?? []), [five, setFive] = useState<(Id | null)[]>([null, null, null, null, null]), [form, setForm] = useState<FormationKey>('diamond');
+  const none = [null, null, null, null, null] as (Id | null)[];
+  /** Convocatória, cinco e duração do último jogo da equipa, só com quem ainda lá está. */
+  const last = (id?: Id) => {
+    const x = a.teams.find((q) => q.id === id), m = a.matches.find((q) => q.match.teamID === id)?.match, has = (i: Id) => !!x?.players.some((p) => p.id === i);
+    const c = m ? m.players.map((p) => p.id).filter(has) : [];
+    return m && c.length >= 5 ? { m, called: c, five: m.starters.map((i) => (has(i) ? i : null)) } : { m: undefined, called: x?.players.map((p) => p.id) ?? [], five: none };
+  };
+  const [from, setFrom] = useState(() => last(teamID)), [called, setCalled] = useState<Id[]>(from.called), [five, setFive] = useState<(Id | null)[]>(from.five), [form, setForm] = useState<FormationKey>(from.m?.formation ?? 'diamond');
   const list = useMemo(() => [...(t?.players ?? [])].sort(byNumber), [t]), roster = list.filter((p) => called.includes(p.id)), get = (i: Id | null) => roster.find((p) => p.id === i);
-  const choose = (id: Id) => { setTeam(id); setCalled(a.teams.find((x) => x.id === id)!.players.map((p) => p.id)); setFive([null, null, null, null, null]); };
+  const choose = (id: Id) => { const n = last(id); setTeam(id); setFrom(n); setCalled(n.called); setFive(n.five); setForm(n.m?.formation ?? 'diamond'); };
+  const same = from.m && <p class="soft">Igual ao último jogo ({from.m.opponent}). Muda o que for preciso.</p>;
   const ok = [!!t && f.opponent.trim() !== '' && !Number.isNaN(Date.parse(f.date)), called.length >= 5, five.every(Boolean)][step];
   const place = (p: Player) => { const n = [...five], i = p.isGoalkeeper && !n[0] ? 0 : [1, 2, 3, 4, 0].find((k) => !n[k]); if (i !== undefined) { n[i] = p.id; setFive(n); } };
   const next = () => {
@@ -143,12 +153,12 @@ export function Setup() {
       {txt('opponent', 'Adversário')}{txt('competition', 'Competição')}{txt('label', 'Identificação (ex.: 2.ª jornada)')}
       <label class="f">Data<input class="field" type="datetime-local" value={f.date} onInput={(e) => setF({ ...f, date: e.currentTarget.value })} /></label>
       {step1('minutes', 'Minutos de cada parte', 60)}{step1('periods', 'Número de partes', 4)}<p class="soft">O prolongamento acrescenta-se no fim do jogo.</p></div>}
-    {step === 1 && <><div class="head"><h2>{called.length} convocados</h2><button class="btn" onClick={() => setCalled(list.map((p) => p.id))}>Todos</button><button class="btn" onClick={() => { setCalled([]); setFive([null, null, null, null, null]); }}>Nenhum</button></div>
+    {step === 1 && <>{same}<div class="head"><h2>{called.length} convocados</h2><button class="btn" onClick={() => setCalled(list.map((p) => p.id))}>Todos</button><button class="btn" onClick={() => { setCalled([]); setFive([null, null, null, null, null]); }}>Nenhum</button></div>
       <div class="tiles">{list.map((p) => <Tile key={p.id} p={p} on={called.includes(p.id)} onClick={() => { const on = called.includes(p.id); setCalled(on ? called.filter((i) => i !== p.id) : [...called, p.id]); if (on) setFive(five.map((i) => (i === p.id ? null : i))); }} />)}</div></>}
-    {step === 2 && <><Seg label="Estrutura" value={form} onChange={setForm} options={Object.entries(FORMATIONS).map(([k, v]) => [k as FormationKey, v.label])} />
+    {step === 2 && <>{same}<Seg label="Estrutura" value={form} onChange={setForm} options={Object.entries(FORMATIONS).map(([k, v]) => [k as FormationKey, v.label])} />
       <div class="setcourt"><CourtSVG />{FORMATIONS[form].points.map((q, i) => { const p = get(five[i]); return <button key={i} class={`setslot ${p ? '' : 'empty'}`} style={{ left: `${q.x * 100}%`, top: `${q.y * 100}%` }} onClick={() => setFive(five.map((x, k) => (k === i ? null : x)))} aria-label={p ? `Retirar ${displayName(p)}` : `Lugar ${i + 1} vazio`}>{p ? <><Photo p={p} size={innerWidth < 600 ? 44 : 84} /><b>{displayName(p)}</b></> : i === 0 ? 'GR' : ''}</button>; })}</div>
       {five.every(Boolean) && !five.some((i) => get(i)?.isGoalkeeper) && <p class="soft">{displayName(get(five[0])!)} joga como guarda-redes avançado.</p>}
-      <p class="soft">Toca nos cinco que começam. Toca num jogador em campo para o retirar.</p>
+      <div class="head"><p class="soft" style={{ flex: 1 }}>Toca nos cinco que começam. Toca num jogador em campo para o retirar.</p><button class="btn" disabled={!five.some(Boolean)} onClick={() => setFive(none)}>Limpar</button></div>
       <div class="tiles">{roster.filter((p) => !five.includes(p.id)).map((p) => <Tile key={p.id} p={p} onClick={() => place(p)} />)}</div></>}</main>;
 }
 
@@ -160,14 +170,15 @@ export function Settings() {
     <section><h2>Aspeto</h2><Seg label="Aspeto" value={settings.theme} onChange={(v) => (settings.theme = v)} options={[['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Automático']]} /></section>
     <section><h2>Cores por tempo em campo</h2><AlertSettings /></section>
     <section><h2>Cópia de segurança</h2><p class="soft">Os dados ficam só neste dispositivo. Se apagares a app do ecrã principal, perdem-se: guarda uma cópia depois de cada jogo. A cópia inclui equipas, fotografias e jogos, e serve também para passar tudo para outro iPad.</p>
-      <div class="row"><button class="btn main" disabled={!data} onClick={() => attempt(() => share([{ name: `FEP Rotation copia ${new Date().toISOString().slice(0, 10)}.json`, type: 'application/json', data: data! }]))}>Guardar cópia</button>
+      <div class="row"><button class="btn main" disabled={!data} onClick={() => attempt(async () => { await share([{ name: `FEP Rotation copia ${new Date().toISOString().slice(0, 10)}.json`, type: 'application/json', data: data! }]); settings.saved = a.matches.filter((m) => m.phase === 'finished').map((m) => m.match.id); })}>Guardar cópia</button>
         <button class="btn" disabled={busy} onClick={() => file.current!.click()}>Repor cópia</button><input ref={file} hidden type="file" accept=".json,application/json" onChange={async (e) => {
           const f = e.currentTarget.files?.[0]; e.currentTarget.value = '';
           if (!f) return;
           const text = await f.text();
           ask({ title: 'Repor esta cópia?', text: 'Junta-se ao que já tens. Equipas e jogos iguais ficam como estão na cópia.', ok: 'Repor', run: async () => { setBusy(true); await attempt(async () => { const r = await db.restore(text); await reload(); notify(`Reposto: ${r.teams} equipa(s) e ${r.matches} jogo(s).`); }); setBusy(false); } });
         }} /></div></section>
+    <section><h2>Como se usa</h2><Help /></section>
     <section><h2>Experimentar</h2><button class="btn" onClick={() => attempt(async () => { await installDemo(); go({ v: 'home' }); })}>Carregar equipa e jogos fictícios</button></section>
-    <p class="soft">Versão 1.1{a.persisted ? ', armazenamento protegido' : ''}</p></main>;
+    <p class="soft">Versão 1.2{a.persisted ? ', armazenamento protegido' : ''}</p></main>;
 }
 export { refresh };

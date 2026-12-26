@@ -1,7 +1,7 @@
 // Importação de Excel e CSV num navegador real. Uso: node tests/import.mjs <pasta com ficheiros de teste> <pasta para capturas>
 import { chromium } from 'playwright-core';
 import { spawn } from 'node:child_process';
-const [dir, out] = process.argv.slice(2), srv = spawn('npx', ['vite', 'preview', '--port', '4196', '--strictPort'], { stdio: 'ignore', detached: true }); await new Promise((r) => setTimeout(r, 2500));
+const [dir, out] = process.argv.slice(2), srv = spawn('npx', ['vite', 'preview', '--port', '4196', '--strictPort'], { stdio: 'ignore', detached: true }); await new Promise((r) => setTimeout(r, 6000));
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] }), bad = []; let n = 0;
 const ok = (t, c, x = '') => { c ? n++ : (bad.push(t), console.log('FALHOU', t, x)); };
 try {
@@ -25,4 +25,4 @@ try {
     await p.evaluate(() => { navigator.canShare = () => false; }); const d = p.waitForEvent('download'); await btn('Obter modelo Excel').tap(); ok('modelo', (await d).suggestedFilename().endsWith('.xlsx')); await c.close();
   }
 } catch (e) { bad.push(String(e.stack).slice(0, 600)); for (const c of b.contexts()) for (const p of c.pages()) await p.screenshot({ path: `${out}/erro.png` }); }
-await b.close(); process.kill(-srv.pid); console.log(`${n} verificações passaram`, bad.length ? 'ERROS: ' + bad.join(' | ') : 'sem erros'); process.exit(bad.length ? 1 : 0);
+await b.close(); try { process.kill(-srv.pid); } catch { /* a porta já estava servida */ } console.log(`${n} verificações passaram`, bad.length ? 'ERROS: ' + bad.join(' | ') : 'sem erros'); process.exit(bad.length ? 1 : 0);

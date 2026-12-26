@@ -1,5 +1,5 @@
-const CACHE = 'fep-1d90203e1e95';
-const FILES = ["./","./assets/html2canvas-DFb5WJXj.js","./assets/index-Cb5KTjLu.js","./assets/index-DSRzr9V-.css","./assets/index.es-B2nvn1bA.js","./assets/purify.es-tjoRqKlB.js","./icons/180.png","./icons/192.png","./icons/512.png","./index.html","./manifest.webmanifest","./modelo-equipa.xlsx"];
+const CACHE = 'fep-abbc0f41c15a';
+const FILES = ["./","./assets/html2canvas-Bf_bUEkG.js","./assets/index-BR4c-D5C.css","./assets/index-BfxddfAZ.js","./assets/index.es-DEnvfZRR.js","./assets/purify.es-tjoRqKlB.js","./icons/180.png","./icons/192.png","./icons/512.png","./index.html","./manifest.webmanifest","./modelo-equipa.xlsx"];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('fep-') && x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('message', (e) => { if (e.data === 'update') self.skipWaiting(); });

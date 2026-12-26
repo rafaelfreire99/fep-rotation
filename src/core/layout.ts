@@ -6,6 +6,8 @@ export interface GameLayout {
   top: number; side: number; gap: number; court: Size; card: Size; courtArea: Size;
   /** Campo na vertical (baliza própria em baixo), no telemóvel ao alto. */
   vertical: boolean;
+  /** A equipa defende do lado oposto (trocou de campo). */
+  flip?: boolean;
   bench: { area: Size; cols: number; rows: number; card: Size };
 }
 const TEXT = 46;
@@ -22,29 +24,34 @@ export function gameLayout(W: number, H: number, bench: number): GameLayout {
   if (W > H && H >= 540) {
     const gap = 10, top = H < 760 ? 78 : 96, side = W > 1250 ? 270 : W > 1000 ? 232 : 190, bh = Math.max(140, H * 0.245), courtArea = { w: W - side - gap, h: H - top - bh - 2 * gap };
     const cw = Math.min(courtArea.w, courtArea.h * 2), court = { w: cw, h: cw / 2 }, h = Math.min(204, court.h * 0.36), area = { w: W, h: bh };
-    return { mode: 'wide', top, side, gap, court, courtArea, card: { w: h * 0.76, h }, vertical: false, bench: { area, ...benchGrid(bench, area, 8, 56) } };
+    return { mode: 'wide', top, side, gap, court, courtArea, card: { w: h * 0.76, h }, vertical: false, bench: { area, ...benchGrid(bench, area, 8, 64) } };
   }
   if (W > H) {
     const gap = 6, top = 50, h = H - top - gap, court = { w: Math.min(W * 0.52, h * 2), h }, area = { w: W - court.w - gap, h };
     return { mode: 'short', top, side: 0, gap, court, courtArea: court, card: { w: court.w * 0.21, h: h * 0.3 }, vertical: false, bench: { area, ...benchGrid(bench, area, 5, 38) } };
   }
-  const phone = W < 600, gap = phone ? 6 : 10, top = phone ? 112 : 150, tools = phone ? 42 : 52, bh = (H - top - tools) * (phone ? 0.36 : 0.36), rest = H - top - tools - bh - 3 * gap, area = { w: W, h: bh };
+  const phone = W < 600, gap = phone ? 6 : 10, top = phone ? 112 : 150, tools = phone ? 44 : 52, bh = (H - top - tools) * (phone ? 0.36 : 0.36), rest = H - top - tools - bh - 3 * gap, area = { w: W, h: bh };
   if (phone) {
     const court = { w: W, h: rest }, h = Math.min(130, rest * 0.21);
     return { mode: 'tall', top, side: 0, gap, court, courtArea: court, card: { w: Math.min(h * 0.86, W * 0.27), h }, vertical: true, bench: { area, ...benchGrid(bench, area, 5, 38) } };
   }
   const cw = Math.min(W, rest * 2), court = { w: cw, h: Math.min(rest, cw * 0.62) }, h = Math.min(204, court.h * 0.3);
-  return { mode: 'tall', top, side: 0, gap, court, courtArea: { w: W, h: rest }, card: { w: Math.min(h * 0.8, court.w * 0.2), h }, vertical: false, bench: { area, ...benchGrid(bench, area, 8, 56) } };
+  return { mode: 'tall', top, side: 0, gap, court, courtArea: { w: W, h: rest }, card: { w: Math.min(h * 0.8, court.w * 0.2), h }, vertical: false, bench: { area, ...benchGrid(bench, area, 8, 64) } };
 }
 /** Na vertical, estica o campo útil para os cartões não se tocarem. */
 const A = 0.1, B = 0.87;
 export function toScreen(p: Point, g: GameLayout): { x: number; y: number } {
+  const s = place(p, g);
+  return g.flip ? { x: g.court.w - s.x, y: g.court.h - s.y } : s;
+}
+function place(p: Point, g: GameLayout): { x: number; y: number } {
   const { court: c, card: k } = g, cl = (v: number, half: number, max: number) => Math.min(Math.max(v, half + 2), max - half - 2);
   if (!g.vertical) return { x: cl(p.x * c.w, k.w / 2, c.w), y: cl(p.y * c.h, k.h / 2, c.h) };
   const t = (p.x - A) / (B - A);
   return { x: cl(p.y * c.w, k.w / 2, c.w), y: cl(c.h - k.h / 2 - t * (c.h - k.h), k.h / 2, c.h) };
 }
 export function fromScreen(x: number, y: number, g: GameLayout): Point {
+  if (g.flip) { x = g.court.w - x; y = g.court.h - y; }
   const { court: c, card: k } = g, u = (v: number) => Math.min(1, Math.max(0, v));
   return g.vertical ? { x: u(A + ((c.h - k.h / 2 - y) / (c.h - k.h)) * (B - A)), y: u(x / c.w) } : { x: u(x / c.w), y: u(y / c.h) };
 }
