@@ -55,7 +55,7 @@ export function Game({ s }: { s: MatchSession }) {
     if (!was || (was.ready === now.ready && was.them === now.them)) return;
     const goal = (team: 'us' | 'them') => s.state.penalties.some((p) => p.team === team && p.release?.by === 'goal' && p.release.at === t);
     if (now.ready > was.ready && s.state.penalties.some((p) => p.team === 'us') && s.state.phase !== 'finished') {
-      say(goal('us') ? 'Golo sofrido em inferioridade: pode entrar um jogador' : 'Expulsão cumprida: pode entrar um jogador');
+      say(goal('us') ? 'Golo sofrido: pode entrar um jogador' : 'Expulsão cumprida: pode entrar um jogador');
       if (goal('us')) setCard({ t: 'enter' });
     } else if (now.them < was.them && s.state.marks.some((m) => m.mark === 'expulsion')) say(`Adversário volta a ter ${5 - now.them}`);
     force(0);
@@ -174,7 +174,10 @@ export function Game({ s }: { s: MatchSession }) {
     : st.phase === 'finished' ? <button class="btn main go" onClick={() => setPanel('report')}>Ver relatório</button>
       : <button class={`btn go ${s.isRunning ? 'pause' : 'start'}`} data-id="toggle" onClick={toggle}><Icon n={s.isRunning ? 'pause' : 'play'} />{s.isRunning ? 'Pausa' : st.phase === 'interval' ? `${st.period}.ª parte` : s.elapsed ? 'Retomar' : 'Iniciar'}</button>;
   const ic = (n: string, t: string, f: () => void, off = false) => <button class="btn ic" disabled={off} onClick={f} aria-label={t}><Icon n={n} s={small ? 20 : 24} /><span>{t}</span></button>;
-  const endOrReport = st.phase === 'inPeriod' ? ic('flag', 'Fim parte', () => (s.remaining > 0 ? setPanel('end') : run(() => s.endPeriod(), 'Parte terminada'))) : ic('chart', 'Relatório', () => setPanel('report'));
+  // Por baixo da pausa: um só botão para terminar a parte ou o jogo; fora do tempo de jogo dá o relatório.
+  const finish = () => (s.remaining > 0 || st.period >= reg ? setPanel('end') : run(() => s.endPeriod(), 'Parte terminada'));
+  const second = st.phase === 'inPeriod' ? <button class="btn end" data-id="end" onClick={finish}>Fim parte / jogo</button> : st.phase === 'interval' || st.phase === 'ready' ? <button class="btn end" onClick={() => setPanel('report')}>Relatório</button> : null;
+  const mainCol = <div class="mainbtn">{main}{g.mode !== 'short' && second}</div>;
   // Há quanto tempo o jogo está parado (tempo real), para não esquecer de retomar.
   const pausedAt = st.phase === 'inPeriod' && !s.isRunning ? [...s.events].reverse().find((e) => e.k.t === 'pause' && e.period === st.period && !st.voided.has(e.id))?.wall : undefined;
   const stopped = pausedAt === undefined ? null : <Live f={() => { const d = Date.now() - pausedAt; const o = timeoutLeft(s); return o > 0 ? `Desconto ${clock(o)}` : d > 0 && d < 3_600_000 ? `Parado há ${clock(d)}` : 'Relógio parado'; }} />;
@@ -198,11 +201,13 @@ export function Game({ s }: { s: MatchSession }) {
     return <button key={q.id} class={`quart ${half ? 'half' : flat ? 'flat' : ''} ${on ? 'on' : ''}`} style={{ height: h }} data-quartet={q.name} disabled={gone} aria-label={`${q.name}${on ? ', em campo' : ''}`} onClick={() => { setSel(emptySelection()); setPanel(undefined); if (on) return say(`${q.name} já está em campo`); run(() => s.applyQuartet(q), `${q.name} em campo`) && setFlash(q.playerIDs); }}>
       <span class="qh"><b>{q.name}</b><small>{gone ? 'Expulso' : <>{on && 'Em campo '}<Live f={() => clock(closed + (together ? s.state.currentLineupTime(s.elapsed) : 0))} /></>}</small></span><span class="faces">{q.playerIDs.map((i) => <Photo key={i} p={pl(i)} size={f} />)}</span></button>;
   };
-  const RAIL = 60 + 116 + 24, room = g.courtArea.h - RAIL, rows = (n: number) => (room - 8 * (n - 1)) / Math.max(1, n), twin = rows(quartetList.length) < 52, qh = twin ? Math.max(56, Math.min(84, rows(Math.ceil(quartetList.length / 2)))) : Math.min(112, rows(quartetList.length)); // com muitos quartetos, duas colunas
+  const RAIL = 60 + 54 + 24, room = g.courtArea.h - RAIL, rows = (n: number) => (room - 8 * (n - 1)) / Math.max(1, n), twin = rows(quartetList.length) < 52, qh = twin ? Math.max(56, Math.min(84, rows(Math.ceil(quartetList.length / 2)))) : Math.min(112, rows(quartetList.length)); // com muitos quartetos, duas colunas
   const empty = <div class="noquart"><b>Ainda sem quartetos</b><small>Põe quatro jogadores em campo e toca em Guardar quarteto.</small></div>;
   const special = chosen && <><button class="btn" onClick={() => apply(change({ removed: [chosen.id] }))}>Sai sem substituto</button><button class="btn danger" onClick={() => expel(chosen.id)}>Expulso</button><button class="btn" onClick={() => setSel(emptySelection())}>Cancelar</button></>;
-  const multi = <><button class="btn start" data-id="confirm" disabled={!pending} onClick={() => pending && apply(change({ swaps: sel.outs.map((o, i) => ({ out: o, in: sel.ins[i] })) }))}>Trocar {sel.outs.length} por {sel.ins.length}</button><button class="btn" onClick={() => setSel(emptySelection())}>Cancelar</button></>;
-  const multiBtn = <button class="btn" data-id="multi" onClick={() => setSel(emptySelection(true))}>Múltipla</button>;
+  // Peça da troca múltipla, no canto inferior direito do banco: abre a troca e, quando está pronta, confirma-a.
+  const cell = { gridColumn: `${g.bench.cols} / span 1`, gridRow: `${g.bench.rows} / span 1` };
+  const multiTile = sel.multiple ? <div class="multi on" style={cell}><button class="btn start" data-id="confirm" disabled={!pending} onClick={() => pending && apply(change({ swaps: sel.outs.map((o, i) => ({ out: o, in: sel.ins[i] })) }))}><b>Trocar</b><span>{sel.outs.length} por {sel.ins.length}</span></button><button class="btn" data-id="cancel-multi" onClick={() => setSel(emptySelection())}>Cancelar</button></div>
+    : <button class="multi btn" style={cell} data-id="multi" aria-label="Troca múltipla" onClick={() => setSel(emptySelection(true))}><Icon n="swap" s={small ? 26 : 38} /><b>Múltipla</b></button>;
   const leave = () => (s.isRunning ? setPanel('exit') : void closeMatch());
   const status = msg && !msg.bad ? <b key={msg.n} class="said">{msg.text}</b> : <><b data-id="phase">{phase}</b><span>{stopped ?? (s.isRunning ? 'A contar' : 'Relógio parado')}</span></>;
   const clockBtn = <button class={`clock ${s.isRunning ? 'run' : ''}`} disabled={!canToggle} aria-label={s.isRunning ? 'Relógio, tocar para parar' : 'Relógio, tocar para iniciar'} onClick={toggle}><Live f={() => countdown(s.remaining)} /></button>;
@@ -210,29 +215,28 @@ export function Game({ s }: { s: MatchSession }) {
 
   return <div class={`game ${g.mode} ${small ? 'small' : ''}`} ref={box}>
     {size.w > 0 && <>{g.mode === 'wide' ? <div class={`head-tv ${g.top < 100 ? 'low' : ''}`} style={{ height: g.top }}><Board s={s} small={false} mark={record} open={setCard} only="us" />
-      <div class="center"><div class="time">{adjust}{clockBtn}<div class="mainbtn">{main}</div></div><div class="status" aria-live="polite">{status}</div></div>
+      <div class="center"><div class="lead"><div class="time">{adjust}{clockBtn}</div><div class="status" aria-live="polite">{status}</div></div>{mainCol}</div>
       <Board s={s} small={false} mark={record} open={setCard} only="them" /></div>
     : <><div class="bar" style={{ height: g.top }}>
       <button class="btn ic exit" aria-label="Sair do jogo" onClick={leave}><Icon n="back" /></button>
       <div class="names" aria-live="polite">{msg && !msg.bad && !small ? <b key={msg.n} class="said">{msg.text}</b> : <><b data-id="phase">{phase}</b><small>{stopped ?? (s.isRunning ? 'A contar' : 'Relógio parado')}</small></>}</div>
       {clockBtn}{adjust}
-      <div class="mainbtn">{main}</div>
-      <div class="icons">{ic('undo', 'Anular', undo, !s.undoTarget)}{endOrReport}{ic('gear', 'Opções', () => setPanel('more'))}</div>
+      {mainCol}
+      <div class="icons">{ic('undo', 'Anular', undo, !s.undoTarget)}{g.mode === 'short' && st.phase === 'inPeriod' && ic('flag', 'Fim', finish)}{ic('gear', 'Opções', () => setPanel('more'))}</div>
     </div>
     <div class="strip" style={{ height: g.strip }}><Board s={s} small={small && g.vertical} mark={record} open={setCard} /></div></>}
-    {g.mode === 'tall' && <div class="tools">{sel.multiple ? multi : special ?? <>{multiBtn}{small ? <><span class="mini"><b class="run"><Live f={() => clock(s.state.currentLineupTime(s.elapsed))} /></b> este cinco</span><span class="mini"><b data-id="count">{st.substitutions.length}</b> subst.</span></> : <div class="qrow">{quartetList.length ? quartetList.map((q) => quartetCard(q, 66, 300)) : empty}</div>}</>}</div>}
+    {g.mode === 'tall' && <div class="tools">{sel.multiple ? <span class="mini">Toca em quem sai e em quem entra, e confirma em baixo, à direita.</span> : special ?? <>{small ? <><span class="mini"><b class="run"><Live f={() => clock(s.state.currentLineupTime(s.elapsed))} /></b> este cinco</span><span class="mini"><b data-id="count">{st.substitutions.length}</b> subst.</span></> : <div class="qrow">{quartetList.length ? quartetList.map((q) => quartetCard(q, 66, 300)) : empty}</div>}</>}</div>}
     <div class="mid"><div class="area-wrap" style={{ width: g.courtArea.w, height: g.courtArea.h }}><div class="field-area" style={{ width: g.court.w, height: g.court.h }}><CourtSVG vertical={g.vertical} />{st.slots.map((_, i) => courtCard(i))}</div></div>
       {g.mode === 'wide' && <aside style={{ width: g.side, height: g.courtArea.h }}>{facts}
-        <div class={`quarts ${twin && !sel.multiple && !chosen ? 'twin' : ''}`}>{sel.multiple ? <div class="task"><b>Troca múltipla</b><small>Toca em quem sai e em quem entra. Os números indicam os pares. Podes preparar já e confirmar quando acontecer.</small>{multi}</div> : chosen ? <div class="task"><b class="outname">Sai {displayName(chosen)}</b><small>Toca em quem entra, ou:</small>{special}</div>
+        <div class={`quarts ${twin && !sel.multiple && !chosen ? 'twin' : ''}`}>{sel.multiple ? <div class="task"><b>Troca múltipla</b><small>Toca em quem sai e em quem entra. Os números indicam os pares. Confirma em baixo, à direita, quando a troca acontecer.</small></div> : chosen ? <div class="task"><b class="outname">Sai {displayName(chosen)}</b><small>Toca em quem entra, ou:</small>{special}</div>
           : st.phase === 'ready' && !quartetList.length ? <>{empty}<div class="tip"><small>Arrasta um suplente para cima de quem sai. Toca no relógio para começar.</small></div></> : quartetList.length ? quartetList.map((q) => quartetCard(q, qh, twin ? (g.side - 8) / 2 : g.side)) : empty}</div>
-        <div class="acts6">{ic('undo', 'Anular', undo, !s.undoTarget)}<button class={`btn ic ${sel.multiple ? 'on' : ''}`} data-id="multi" aria-label="Múltipla" onClick={() => setSel(emptySelection(!sel.multiple))}><Icon n="swap" /><span>Múltipla</span></button>{endOrReport}
-          <button class="btn ic" aria-label="Sair do jogo" onClick={leave}><Icon n="exit" /><span>Sair</span></button><button class="btn ic" data-id="save-quartet" disabled={!playing || known4} aria-label="Guardar quarteto" onClick={saveQuartet}><Icon n="plus" /><span>Quarteto</span></button>{ic('gear', 'Opções', () => setPanel('more'))}</div></aside>}
-      {g.mode === 'short' && <Bench g={g} ids={st.bench} f={benchCard} />}</div>
-    {g.mode !== 'short' && <Bench g={g} ids={st.bench} f={benchCard} />}</>}
+        <div class="acts4">{ic('undo', 'Anular', undo, !s.undoTarget)}<button class="btn ic" aria-label="Sair do jogo" onClick={leave}><Icon n="exit" /><span>Sair</span></button><button class="btn ic" data-id="save-quartet" disabled={!playing || known4} aria-label="Guardar quarteto" onClick={saveQuartet}><Icon n="plus" /><span>Quarteto</span></button>{ic('gear', 'Opções', () => setPanel('more'))}</div></aside>}
+      {g.mode === 'short' && <Bench g={g} ids={st.bench} f={benchCard} tile={multiTile} />}</div>
+    {g.mode !== 'short' && <Bench g={g} ids={st.bench} f={benchCard} tile={multiTile} />}</>}
 
     {drag && <div class="dragghost" ref={ghost} style={{ transform: 'translate(-999px,0)' }}><div style={{ top: -lift - face / 2, left: -face / 2 }}><Photo p={pl(drag.id)} size={face} />{drag.action.t === 'change' && <span>{drag.action.c.swaps[0] ? `Sai ${st.name(drag.action.c.swaps[0].out)}` : 'Entra'}</span>}</div></div>}
     <div class="toasts" aria-live="polite">{s.warning && <p class="toast bad">{s.warning}</p>}{away && <button class="toast warnc" onClick={() => setAway(undefined)}>{away}</button>}{msg && (msg.bad || small) && <p key={msg.n} class={`toast ${msg.bad ? 'bad' : ''}`}>{msg.text}</p>}
-      {g.mode === 'short' && (sel.multiple || chosen) && <div class="toast floating">{sel.multiple ? multi : special}</div>}</div>
+      {g.mode === 'short' && chosen && <div class="toast floating">{special}</div>}</div>
 
     {cardOpen && !s.recovery && <Cards s={s} card={cardOpen} set={setCard} run={run} expel={expel} apply={apply} />}
     {s.recovery && <RecoverySheet s={s} />}
@@ -240,14 +244,15 @@ export function Game({ s }: { s: MatchSession }) {
     {panel === 'clock' && <ClockSheet s={s} close={() => setPanel(undefined)} />}
     {panel === 'history' && <HistorySheet s={s} close={() => setPanel(undefined)} />}
     {panel === 'report' && <Sheet title="Relatório" wide onClose={() => setPanel(undefined)}><Report s={s} /></Sheet>}
-    {panel === 'more' && <Sheet title="Opções" onClose={() => { setPanel(undefined); force(0); }}>{g.mode !== 'wide' && facts}<div class="stack">{small && g.vertical && <div class="pair">{(['us', 'them'] as const).map((t) => <button key={t} class="btn" data-id={`more-timeout-${t}`} disabled={st.phase !== 'inPeriod' || st.period > reg || st.timeoutUsed(t)} onClick={() => { setPanel(undefined); record({ mark: 'timeout', team: t }); }}>{t === 'us' ? 'Desconto nosso' : 'Desconto adv.'}</button>)}</div>}{g.mode === 'short' && <button class="btn" onClick={() => { setPanel(undefined); setSel(emptySelection(true)); }}>Múltipla</button>}
+    {panel === 'more' && <Sheet title="Opções" onClose={() => { setPanel(undefined); force(0); }}>{g.mode !== 'wide' && facts}<div class="stack">{small && g.vertical && <div class="pair">{(['us', 'them'] as const).map((t) => <button key={t} class="btn" data-id={`more-timeout-${t}`} disabled={st.phase !== 'inPeriod' || st.period > reg || st.timeoutUsed(t)} onClick={() => { setPanel(undefined); record({ mark: 'timeout', team: t }); }}>{t === 'us' ? 'Desconto nosso' : 'Desconto adv.'}</button>)}</div>}
       {small && quartetList.map((q) => quartetCard(q, 64, Math.min(size.w - 40, 480)))}{g.mode !== 'wide' && <button class="btn" disabled={!playing || known4} onClick={() => { setPanel(undefined); saveQuartet(); }}>Guardar quarteto em campo</button>}
-      <button class="btn" onClick={turn}>Virar o campo</button><button class="btn" onClick={() => setPanel('history')}>Corrigir registos</button><button class="btn" onClick={() => setPanel('help')}>Como se usa</button></div><section><h3>Cores por tempo em campo</h3><AlertSettings /></section>{locks && <p class="warn">Este dispositivo pode bloquear sozinho durante o jogo. Nas definições dele, põe o bloqueio automático em Nunca.</p>}</Sheet>}
-    {panel === 'end' && <Sheet title={`Ainda faltam ${countdown(s.remaining)}`} onClose={() => setPanel(undefined)}><div class="stack"><button class="btn main" onClick={() => { setPanel(undefined); run(() => s.endPeriod(), 'Parte terminada'); }}>Terminar a parte</button><button class="btn danger" onClick={() => { setPanel(undefined); run(() => s.endMatch(), 'Jogo terminado'); }}>Terminar o jogo</button></div></Sheet>}
+      <button class="btn" onClick={turn}>Virar o campo</button><button class="btn" onClick={() => setPanel('report')}>Relatório</button><button class="btn" onClick={() => setPanel('history')}>Corrigir registos</button><button class="btn" onClick={() => setPanel('help')}>Como se usa</button></div><section><h3>Cores por tempo em campo</h3><AlertSettings /></section>{locks && <p class="warn">Este dispositivo pode bloquear sozinho durante o jogo. Nas definições dele, põe o bloqueio automático em Nunca.</p>}</Sheet>}
+    {panel === 'end' && <Sheet title={s.remaining > 0 ? `Ainda faltam ${countdown(s.remaining)}` : 'Tempo esgotado'} onClose={() => setPanel(undefined)}><div class="stack">
+      <button class={`btn ${st.period < reg ? 'main' : ''}`} onClick={() => { setPanel(undefined); run(() => s.endPeriod(), 'Parte terminada'); }}>Terminar a parte</button><button class="btn danger" onClick={() => { setPanel(undefined); run(() => s.endMatch(), 'Jogo terminado'); }}>Terminar o jogo</button></div></Sheet>}
     {panel === 'exit' && <Sheet title="O relógio está a contar" onClose={() => setPanel(undefined)}><div class="stack"><button class="btn main" onClick={() => { if (run(() => s.pause())) void closeMatch(); }}>Parar o relógio e sair</button></div></Sheet>}
   </div>;
 }
-const Bench = ({ g, ids, f }: { g: GameLayout; ids: Id[]; f: (id: Id) => any }) => <div class="bench" style={{ width: g.bench.area.w, height: g.bench.area.h, gridTemplateColumns: `repeat(${g.bench.cols}, ${g.bench.card.w}px)`, gridAutoRows: `${g.bench.card.h}px`, gap: g.mode === 'wide' || !g.vertical && g.mode === 'tall' ? 8 : 5 }}>{ids.map(f)}</div>;
+const Bench = ({ g, ids, f, tile }: { g: GameLayout; ids: Id[]; f: (id: Id) => any; tile: any }) => <div class="bench" style={{ width: g.bench.area.w, height: g.bench.area.h, gridTemplateColumns: `repeat(${g.bench.cols}, ${g.bench.card.w}px)`, gridAutoRows: `${g.bench.card.h}px`, gap: g.mode === 'wide' || !g.vertical && g.mode === 'tall' ? 8 : 5 }}>{ids.map(f)}{tile}</div>;
 
 function ClockSheet({ s, close }: { s: MatchSession; close: () => void }) {
   useSession(s);
