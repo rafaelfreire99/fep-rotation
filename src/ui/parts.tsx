@@ -26,6 +26,11 @@ export function Photo({ p, size, badge = true, role, src: given }: { p: Player; 
     {role && <span class="role" style={{ fontSize: Math.max(10, size * 0.14) }}>{role}</span>}
   </div>;
 }
+/** Fotografia a preencher o cartão, sem moldura. */
+export function Portrait({ p, w, h }: { p: Player; w: number; h: number }) {
+  const src = photo(p.photoID), hue = p.isGoalkeeper ? 34 : 180 + ((p.number * 37) % 30) * 3.6, sat = p.isGoalkeeper ? 62 : 34;
+  return <div class="portrait" style={{ background: `linear-gradient(165deg, hsl(${hue} ${sat}% 46%), hsl(${hue} ${sat + 6}% 24%))` }}>{src ? <img src={src} alt="" draggable={false} /> : <b style={{ fontSize: Math.min(w * 0.42, h * 0.4) }}>{initials(p)}</b>}</div>;
+}
 export function Tile({ p, on, onClick, role }: { p: Player; on?: boolean; onClick: () => void; role?: string }) {
   return <button class={`tile ${on === undefined ? '' : on ? 'on' : 'off'}`} onClick={onClick} aria-pressed={on} data-number={p.number}><Photo p={p} size={92} role={role} /><b>{displayName(p)}</b></button>;
 }
@@ -34,6 +39,7 @@ export function QuartetFaces({ q, players, size = 40 }: { q: Quartet; players: P
 }
 
 const PATHS: Record<string, string> = {
+  gear: 'M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1', swap: 'M7 4L3 8l4 4M3 8h13M17 12l4 4-4 4M21 16H8', exit: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',
   back: 'M15 5l-7 7 7 7', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12', list: 'M4 6h16M4 12h16M4 18h16', flag: 'M6 22V3h12l-3 5 3 5H6', chart: 'M5 20V10M12 20V4M19 20v-7', play: 'M7 4l13 8-13 8z', pause: 'M8 5v14M16 5v14', plus: 'M12 5v14M5 12h14',
   share: 'M12 15V3M8 7l4-4 4 4M5 12v8h14v-8', more: 'M5 12h.01M12 12h.01M19 12h.01', close: 'M6 6l12 12M18 6L6 18', edit: 'M4 20h4L20 8l-4-4L4 16z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13'
 };
@@ -84,8 +90,8 @@ export function AlertSettings() {
 /** Resumo dos gestos do ecrã de jogo. */
 export function Help() {
   const rows: [string, string][] = [['Iniciar e parar', 'Toca no relógio ou no botão grande. Com teclado, usa a barra de espaço.'], ['Substituir', 'Arrasta quem entra para cima de quem sai. Também podes tocar num e depois no outro.'],
-    ['Trocar vários', 'Toca em Múltipla, escolhe quem sai e quem entra e confirma. Podes preparar a troca antes de acontecer.'], ['Guarda-redes avançado', 'Arrasta o jogador de campo para cima do guarda-redes.'],
-    ['Enganei-me', 'Toca em Anular. Para trocas mais antigas, abre o Histórico e toca na linha.'], ['Acertar o tempo', 'Toca em ±, ao lado do relógio.'], ['Golos, faltas e descontos', 'Um toque na faixa por baixo do relógio. Nos golos nossos, escolhe depois quem marcou. Golos e descontos param o relógio.'], ['Expulsão', 'Toca em Expulsão, na equipa certa, ou no jogador em campo. Os 2 minutos contam só com o relógio a andar. Se quem tem mais jogadores marcar, a app avisa que já pode entrar um.'],
-    ['Lado do campo', 'Vira sozinho na 2.ª parte. Para mudar à mão, Estrutura > Virar o campo.'], ['Antes do jogo', 'Nas definições do dispositivo, põe o bloqueio automático em Nunca e ativa um modo de concentração.']];
+    ['Trocar vários', 'Toca em Múltipla, escolhe quem sai e quem entra e confirma. Podes preparar a troca antes de acontecer.'], ['Guarda-redes avançado', 'Arrasta um jogador para o lugar da baliza: passa logo a guarda-redes avançado. Quando o guarda-redes volta, ocupa sozinho a baliza.'],
+    ['Enganei-me', 'Toca em Anular. Para trocas mais antigas, abre Opções > Corrigir registos e toca na linha.'], ['Acertar o tempo', 'Toca em ±, ao lado do relógio.'], ['Golos, faltas e descontos', 'Um toque na faixa por baixo do relógio. Nos golos nossos, escolhe depois quem marcou. Golos e descontos param o relógio.'], ['Expulsão', 'Toca em Expulsão, na equipa certa, ou no jogador em campo. Os 2 minutos contam só com o relógio a andar. Se quem tem mais jogadores marcar, a app avisa que já pode entrar um.'],
+    ['Quartetos', 'Toca num quarteto para o pôr em campo de uma vez. Guardar quarteto cria um quarteto com quem está a jogar.'], ['Lado do campo', 'Vira sozinho na 2.ª parte. Para mudar à mão, Opções > Virar o campo.'], ['Antes do jogo', 'Nas definições do dispositivo, põe o bloqueio automático em Nunca e ativa um modo de concentração.']];
   return <dl class="help">{rows.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>;
 }

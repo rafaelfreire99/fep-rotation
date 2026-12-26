@@ -24,8 +24,9 @@ O modelo é gerado por `scripts/template.py`.
 |---|---|
 | Substituir | Arrasta quem entra para cima de quem sai, ou o contrário. Também dá com dois toques |
 | Trocar vários | **Múltipla**, toca em quem sai e em quem entra, **Trocar** |
-| Guarda-redes avançado | Arrasta o jogador de campo para cima do guarda-redes. O cartão mostra **GR** |
-| Mudar posições | Arrasta dentro do campo, ou usa **Estrutura** |
+| Guarda-redes avançado | Arrasta um jogador para o lugar da baliza: passa logo a GR avançado. Quando um guarda-redes entra, ocupa sozinho a baliza |
+| Quarteto | Toca nele, à direita do campo. **Quarteto** guarda os quatro que estão em campo |
+| Mudar posições | Arrasta um jogador em campo para cima de outro. O sistema é sempre 1-3-1 |
 | Iniciar e parar | Toca no relógio ou no botão grande. Com teclado, barra de espaço |
 | Acertar o relógio | Toca em **±** |
 | Anular | **Anular**, ou Z no teclado |
@@ -33,9 +34,9 @@ O modelo é gerado por `scripts/template.py`.
 | Falta, desconto de tempo | Toca em **Faltas** ou **Desconto** na equipa certa. À 5.ª falta o botão fica amarelo |
 | Expulsão do adversário | **Expulsão**, do lado dele |
 | Expulsão ou inferioridade | Toca no jogador em campo e escolhe. Depois de uma expulsão, o lugar vazio conta os 2 minutos |
-| Virar o campo | **Estrutura > Virar o campo**. Na 2.ª parte vira sozinho |
-| Mudar os limites das cores | Botão com o amarelo e o vermelho, ou **Definições**. De origem: amarelo aos 2 minutos seguidos em campo, vermelho aos 3 |
-| Corrigir ou inserir uma substituição | **Histórico** |
+| Virar o campo | **Opções > Virar o campo**. Na 2.ª parte vira sozinho |
+| Mudar os limites das cores | **Opções**, ou **Definições**. De origem: amarelo aos 2 minutos seguidos em campo, vermelho aos 3 |
+| Corrigir ou inserir um registo | **Opções > Corrigir registos** |
 
 ### Expulsões
 
@@ -53,7 +54,7 @@ Em **Definições > Guardar cópia** fica tudo num ficheiro: equipas, fotografia
     node tests/ui.mjs         # percurso com toque no Chrome
     node tests/webkit.mjs     # percurso no WebKit (Linux, com xvfb-run)
 
-`docs/` é a versão publicada (cópia de `dist/`). `tests/swift-reference.json` tem jogos aleatórios calculados pelo motor da versão nativa em Swift; os resultados têm de ser iguais.
+`docs/` é a versão publicada (cópia de `dist/`). `tests/swift-reference.json` tem jogos aleatórios calculados pelo motor da versão nativa em Swift; os resultados têm de ser iguais, até ao ponto em que se aplica a regra nova do GR avançado.
 
 ## Limitações
 

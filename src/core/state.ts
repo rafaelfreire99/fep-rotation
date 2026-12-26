@@ -143,10 +143,13 @@ export class MatchState {
     const court = this.onCourt;
     if (court.length < 5) return 'inferiority';
     const g = court.filter((i) => this.isGk(i)).length;
-    if (g === 0 || (g === 1 && this.forcedFlying)) return 'flyingGoalkeeper';
+    if (g === 0 || (this.slots[0] && !this.isGk(this.slots[0])) || (g === 1 && this.forcedFlying)) return 'flyingGoalkeeper';
     return g === 1 ? 'standard' : 'other';
   }
+  /** Quem ocupa a baliza (lugar 0) e não é guarda-redes de raiz é sempre o guarda-redes avançado. */
   refreshFlying(): void {
+    const k = this.slots[0];
+    if (k && !this.isGk(k)) { this.flying = k; return; }
     const g = this.onCourt.filter((i) => this.isGk(i));
     if (g.length) this.flying = this.forcedFlying && g.length === 1 ? g[0] : undefined;
     else if (this.flying && !this.isOnCourt(this.flying)) this.flying = undefined;
@@ -354,7 +357,7 @@ export function replay(match: Match, input: MatchEvent[]): MatchState {
         s.timeline.push(m);
       } else if (step.layout) {
         const o = step.layout.order.filter((x) => x !== null);
-        if (o.length === s.onCourt.length && o.every((x) => s.isOnCourt(x!))) s.slots = [...step.layout.order];
+        if (o.length === s.onCourt.length && o.every((x) => s.isOnCourt(x!))) { s.slots = [...step.layout.order]; s.refreshFlying(); s.switchLineup(step.at, p); }
         s.points = step.layout.points;
       }
     }

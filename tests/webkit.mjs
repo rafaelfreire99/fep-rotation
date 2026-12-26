@@ -21,7 +21,7 @@ try {
   await js(`document.querySelector('[data-id=toggle]').click()`); await wait(1200);
   await drag('[data-number="3"]', '[data-court="2"]'); await until(`document.querySelector('[data-court="3"]')&&document.querySelector('[data-bench][data-number="2"]')`, 'arrastar para o campo');
   await drag('[data-court="5"]', '[data-number="6"]'); await until(`document.querySelector('[data-court="6"]')`, 'arrastar para o banco');
-  await drag('[data-number="10"]', '[data-court="1"]'); await until(`document.querySelector('[data-court="10"] .role')`, 'GR avançado');
+  await drag('[data-number="10"]', '[data-court="1"]'); await until(`document.querySelector('[data-court="10"] .gr')`, 'GR avançado');
   await click('Anular'); await until(`document.querySelector('[data-court="1"]')`, 'anular'); await wait(300);
   await js(`document.querySelector('[data-id=goal-us]').click()`); await until(`document.querySelector('.sheet [data-pick="7"]')`, 'quem marcou'); await js(`document.querySelector('.sheet [data-pick="7"]').click()`);
   await js(`document.querySelector('[data-id=red-us]').click()`); await until(`document.querySelector('.sheet [data-pick="9"]')`, 'expulsão'); await js(`document.querySelector('.sheet [data-pick="9"]').click()`); await until(`/2:00/.test(document.querySelector('[data-id=red-us]').textContent)&&/2:00/.test(document.querySelector('.vacant').textContent)`, 'contagem da expulsão');

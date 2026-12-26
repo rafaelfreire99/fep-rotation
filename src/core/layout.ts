@@ -22,22 +22,25 @@ export function benchGrid(n: number, a: Size, gap: number, text = TEXT) {
 }
 export function gameLayout(W: number, H: number, bench: number): GameLayout {
   if (W > H && H >= 540) {
-    const gap = 10, top = H < 760 ? 78 : 96, strip = H < 760 ? 50 : 58, side = W > 1250 ? 270 : W > 1000 ? 232 : 190, bh = Math.max(140, H * 0.235), courtArea = { w: W - side - gap, h: H - top - strip - bh - 3 * gap };
-    const cw = Math.min(courtArea.w, courtArea.h * 2), court = { w: cw, h: cw / 2 }, h = Math.min(204, court.h * 0.36), area = { w: W, h: bh };
-    return { mode: 'wide', top, strip, side, gap, court, courtArea, card: { w: h * 0.76, h }, vertical: false, bench: { area, ...benchGrid(bench, area, 8, 64) } };
+    // iPad deitado: marcador único em cima, quartetos à direita, banco em toda a largura.
+    const gap = 10, top = H < 700 ? 96 : 108, side = W > 1250 ? 320 : W > 1090 ? 284 : 262, bh = Math.max(136, H * (H < 700 ? 0.225 : 0.235)), courtArea = { w: W - side - gap, h: H - top - bh - 2 * gap };
+    const cw = Math.min(courtArea.w, courtArea.h * 2.1), court = { w: cw, h: Math.min(courtArea.h, cw * 0.6) }, h = Math.min(230, court.h * 0.42), area = { w: W, h: bh };
+    return { mode: 'wide', top, strip: 0, side, gap, court, courtArea, card: { w: Math.min(h * 0.8, court.w * 0.18), h }, vertical: false, bench: { area, ...benchGrid(bench, area, 8, 46) } };
   }
   if (W > H) {
     const gap = 6, top = 50, strip = 44, h = H - top - strip - 2 * gap, court = { w: Math.min(W * 0.52, h * 2), h }, area = { w: W - court.w - gap, h };
-    return { mode: 'short', top, strip, side: 0, gap, court, courtArea: court, card: { w: court.w * 0.21, h: h * 0.3 }, vertical: false, bench: { area, ...benchGrid(bench, area, 5, 46) } };
+    return { mode: 'short', top, strip, side: 0, gap, court, courtArea: court, card: { w: court.w * 0.195, h: h * 0.3 }, vertical: false, bench: { area, ...benchGrid(bench, area, 5, 46) } };
   }
-  const phone = W < 600, gap = phone ? 6 : 10, top = phone ? 112 : 150, tools = phone ? 44 : 52, strip = phone ? 48 : 62, bh = (H - top - tools - strip) * 0.35, rest = H - top - tools - strip - bh - 4 * gap, area = { w: W, h: bh };
+  const phone = W < 600, gap = phone ? 6 : 10, top = phone ? 112 : 150, tools = phone ? 44 : 66, strip = phone ? 48 : 62, bh = (H - top - tools - strip) * 0.35, rest = H - top - tools - strip - bh - 4 * gap, area = { w: W, h: bh };
   if (phone) {
     const court = { w: W, h: rest }, h = Math.min(130, rest * 0.21);
     return { mode: 'tall', top, strip, side: 0, gap, court, courtArea: court, card: { w: Math.min(h * 1.02, W * 0.25), h }, vertical: true, bench: { area, ...benchGrid(bench, area, 5, 46) } };
   }
-  const cw = Math.min(W, rest * 2), court = { w: cw, h: Math.min(rest, cw * 0.62) }, h = Math.min(204, court.h * 0.3);
-  return { mode: 'tall', top, strip, side: 0, gap, court, courtArea: { w: W, h: rest }, card: { w: Math.min(h * 0.8, court.w * 0.2), h }, vertical: false, bench: { area, ...benchGrid(bench, area, 8, 64) } };
+  const cw = Math.min(W, rest * 2), court = { w: cw, h: Math.min(rest, cw * 0.66) }, h = Math.min(204, court.h * 0.4);
+  return { mode: 'tall', top, strip, side: 0, gap, court, courtArea: { w: W, h: rest }, card: { w: Math.min(h * 0.8, court.w * 0.18), h }, vertical: false, bench: { area, ...benchGrid(bench, area, 8, 46) } };
 }
+/** Sistema fixo 1-3-1: baliza, linha de três e pivô. */
+export const SYSTEM: Point[] = [{ x: 0.1, y: 0.5 }, { x: 0.32, y: 0.5 }, { x: 0.52, y: 0.23 }, { x: 0.52, y: 0.77 }, { x: 0.86, y: 0.5 }];
 /** Na vertical, estica o campo útil para os cartões não se tocarem. */
 const A = 0.1, B = 0.87;
 export function toScreen(p: Point, g: GameLayout): { x: number; y: number } {

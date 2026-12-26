@@ -207,6 +207,14 @@ export class MatchSession {
     }
     this.stopping(kinds, at);
   }
+  /** Aplica a alteração; um guarda-redes que entre ocupa logo a baliza, e quem lá estava passa para o lugar dele. */
+  play(c: Change): void {
+    this.apply(c);
+    const s = this.state, gk = [...c.swaps.map((x) => x.in), ...c.added].find((i) => s.isGk(i)), k = s.slots[0];
+    if (!gk || k === gk || (k && s.isGk(k))) return;
+    const order = [...s.slots]; order[order.indexOf(gk)] = k; order[0] = gk;
+    this.commit([{ t: 'layout', order, points: s.points }], s.phase === 'inPeriod' ? undefined : 0);
+  }
   substitute(swaps: Swap[]): void { this.apply(change({ swaps })); }
   applyQuartet(q: Quartet): void { this.substitute(quartetSwaps(q, this.state)); }
 
@@ -286,7 +294,7 @@ export function quartetSwaps(q: Quartet, s: MatchState): Swap[] {
     if (s.expelled.has(id)) throw new MatchError(`${displayName(p)} foi expulso e não pode voltar a entrar.`);
   }
   const pos = (id: Id): Position => s.player(id)!.position;
-  const outs = s.onCourt.filter((i) => !q.playerIDs.includes(i) && i !== s.flying && !s.isGk(i));
+  const outs = s.onCourt.filter((i) => !q.playerIDs.includes(i) && i !== s.slots[0]);
   let ins = q.playerIDs.filter((i) => !s.isOnCourt(i));
   if (!ins.length) throw new MatchError('O quarteto já está em campo.');
   const out: Swap[] = [];

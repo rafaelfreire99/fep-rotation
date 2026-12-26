@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { FORMATIONS, FormationKey, Id, Match, POSITIONS, Player, Position, Quartet, Team, byNumber, displayName, uid } from '../core/types';
+import { Id, Match, POSITIONS, Player, Position, Quartet, Team, byNumber, displayName, uid } from '../core/types';
 import * as db from '../db';
 import { share } from '../share';
 import { Summary, ask, attempt, go, installDemo, installed, isApple, notify, openMatch, refresh, reload, settings, useApp } from './app';
 import { AlertSettings, Help, Icon, Photo, QuartetFaces, Seg, Sheet, Tile } from './parts';
+import { SYSTEM } from '../core/layout';
 import { CourtSVG } from './game';
 import { ImportButton } from './import';
 
@@ -134,16 +135,16 @@ export function Setup() {
     const c = m ? m.players.map((p) => p.id).filter(has) : [];
     return m && c.length >= 5 ? { m, called: c, five: m.starters.map((i) => (has(i) ? i : null)) } : { m: undefined, called: x?.players.map((p) => p.id) ?? [], five: none };
   };
-  const [from, setFrom] = useState(() => last(teamID)), [called, setCalled] = useState<Id[]>(from.called), [five, setFive] = useState<(Id | null)[]>(from.five), [form, setForm] = useState<FormationKey>(from.m?.formation ?? 'diamond');
+  const [from, setFrom] = useState(() => last(teamID)), [called, setCalled] = useState<Id[]>(from.called), [five, setFive] = useState<(Id | null)[]>(from.five);
   const list = useMemo(() => [...(t?.players ?? [])].sort(byNumber), [t]), roster = list.filter((p) => called.includes(p.id)), get = (i: Id | null) => roster.find((p) => p.id === i);
-  const choose = (id: Id) => { const n = last(id); setTeam(id); setFrom(n); setCalled(n.called); setFive(n.five); setForm(n.m?.formation ?? 'diamond'); };
+  const choose = (id: Id) => { const n = last(id); setTeam(id); setFrom(n); setCalled(n.called); setFive(n.five); };
   const same = from.m && <p class="soft">Igual ao último jogo ({from.m.opponent}). Muda o que for preciso.</p>;
   const ok = [!!t && f.opponent.trim() !== '' && !Number.isNaN(Date.parse(f.date)), called.length >= 5, five.every(Boolean)][step];
   const place = (p: Player) => { const n = [...five], i = p.isGoalkeeper && !n[0] ? 0 : [1, 2, 3, 4, 0].find((k) => !n[k]); if (i !== undefined) { n[i] = p.id; setFive(n); } };
   const next = () => {
     if (step < 2) return setStep(step + 1);
     const m: Match = { id: uid(), teamID: t!.id, teamName: t!.name, opponent: f.opponent.trim(), competition: f.competition.trim(), label: f.label.trim(), date: Date.parse(f.date), players: roster, starters: five as Id[],
-      periodLengths: Array(f.periods).fill(f.minutes * 60000), formation: form, quartets: t!.quartets.filter((q) => q.playerIDs.every((i) => called.includes(i))) };
+      periodLengths: Array(f.periods).fill(f.minutes * 60000), formation: 'threeOne', quartets: t!.quartets.filter((q) => q.playerIDs.every((i) => called.includes(i))) };
     return attempt(async () => { await db.saveMatch(m); await openMatch(m.id, 'game'); });
   };
   const txt = (k: 'opponent' | 'competition' | 'label', l: string) => <label class="f">{l}<input class="field" value={f[k]} onInput={(e) => setF({ ...f, [k]: e.currentTarget.value })} /></label>;
@@ -155,8 +156,8 @@ export function Setup() {
       {step1('minutes', 'Minutos de cada parte', 60)}{step1('periods', 'Número de partes', 4)}<p class="soft">O prolongamento acrescenta-se no fim do jogo.</p></div>}
     {step === 1 && <>{same}<div class="head"><h2>{called.length} convocados</h2><button class="btn" onClick={() => setCalled(list.map((p) => p.id))}>Todos</button><button class="btn" onClick={() => { setCalled([]); setFive([null, null, null, null, null]); }}>Nenhum</button></div>
       <div class="tiles">{list.map((p) => <Tile key={p.id} p={p} on={called.includes(p.id)} onClick={() => { const on = called.includes(p.id); setCalled(on ? called.filter((i) => i !== p.id) : [...called, p.id]); if (on) setFive(five.map((i) => (i === p.id ? null : i))); }} />)}</div></>}
-    {step === 2 && <>{same}<Seg label="Estrutura" value={form} onChange={setForm} options={Object.entries(FORMATIONS).map(([k, v]) => [k as FormationKey, v.label])} />
-      <div class="setcourt"><CourtSVG />{FORMATIONS[form].points.map((q, i) => { const p = get(five[i]); return <button key={i} class={`setslot ${p ? '' : 'empty'}`} style={{ left: `${q.x * 100}%`, top: `${q.y * 100}%` }} onClick={() => setFive(five.map((x, k) => (k === i ? null : x)))} aria-label={p ? `Retirar ${displayName(p)}` : `Lugar ${i + 1} vazio`}>{p ? <><Photo p={p} size={innerWidth < 600 ? 44 : 84} /><b>{displayName(p)}</b></> : i === 0 ? 'GR' : ''}</button>; })}</div>
+    {step === 2 && <>{same}
+      <div class="setcourt"><CourtSVG />{SYSTEM.map((q, i) => { const p = get(five[i]); return <button key={i} class={`setslot ${p ? '' : 'empty'}`} style={{ left: `${q.x * 100}%`, top: `${q.y * 100}%` }} onClick={() => setFive(five.map((x, k) => (k === i ? null : x)))} aria-label={p ? `Retirar ${displayName(p)}` : `Lugar ${i + 1} vazio`}>{p ? <><Photo p={p} size={innerWidth < 600 ? 44 : 84} /><b>{displayName(p)}</b></> : i === 0 ? 'GR' : ''}</button>; })}</div>
       {five.every(Boolean) && !five.some((i) => get(i)?.isGoalkeeper) && <p class="soft">{displayName(get(five[0])!)} joga como guarda-redes avançado.</p>}
       <div class="head"><p class="soft" style={{ flex: 1 }}>Toca nos cinco que começam. Toca num jogador em campo para o retirar.</p><button class="btn" disabled={!five.some(Boolean)} onClick={() => setFive(none)}>Limpar</button></div>
       <div class="tiles">{roster.filter((p) => !five.includes(p.id)).map((p) => <Tile key={p.id} p={p} onClick={() => place(p)} />)}</div></>}</main>;
@@ -179,6 +180,6 @@ export function Settings() {
         }} /></div></section>
     <section><h2>Como se usa</h2><Help /></section>
     <section><h2>Experimentar</h2><button class="btn" onClick={() => attempt(async () => { await installDemo(); go({ v: 'home' }); })}>Carregar equipa e jogos fictícios</button></section>
-    <p class="soft">Versão 1.3{a.persisted ? ', armazenamento protegido' : ''}</p></main>;
+    <p class="soft">Versão 1.4{a.persisted ? ', armazenamento protegido' : ''}</p></main>;
 }
 export { refresh };

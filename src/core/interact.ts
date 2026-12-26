@@ -2,7 +2,7 @@ import { Change, Id, Point, change } from './types';
 import type { MatchState } from './state';
 
 export type Target = { t: 'slot'; i: number } | { t: 'bench'; id: Id } | { t: 'field'; p: Point } | { t: 'none' };
-export type Action = { t: 'change'; c: Change } | { t: 'swap'; a: Id; b: Id } | { t: 'move'; id: Id; p: Point } | { t: 'cancel' };
+export type Action = { t: 'change'; c: Change } | { t: 'swap'; a: Id; b: Id } | { t: 'cancel' };
 
 /** O que acontece se o dedo levantar agora. Fora de um destino claro, nada. */
 export function dragAction(id: Id, o: Target, s: MatchState): Action {
@@ -15,7 +15,7 @@ export function dragAction(id: Id, o: Target, s: MatchState): Action {
     return court ? { t: 'swap', a: id, b: x } : { t: 'change', c: change({ swaps: [{ out: x, in: id }] }) };
   }
   if (o.t === 'bench') return court && !s.isOnCourt(o.id) && !s.expelled.has(o.id) ? { t: 'change', c: change({ swaps: [{ out: id, in: o.id }] }) } : cancel;
-  return o.t === 'field' && court ? { t: 'move', id, p: o.p } : cancel;
+  return cancel; // sistema fixo: largar no meio do campo não faz nada
 }
 
 export interface Box { left: number; top: number; width: number; height: number }

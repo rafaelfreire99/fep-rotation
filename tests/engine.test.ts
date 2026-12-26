@@ -1,9 +1,9 @@
 import { expect, test, vi } from 'vitest';
-import { FORMATIONS, FormationKey, Checkpoint, MatchEvent, change } from '../src/core/types';
+import { Checkpoint, MatchEvent, change } from '../src/core/types';
 import { DeviceClock, MatchSession, MatchStore } from '../src/core/session';
 import { demoMatch, demoPlay, demoTeam } from '../src/core/demo';
 import { integrity } from '../src/core/stats';
-import { gameLayout, toScreen, fromScreen } from '../src/core/layout';
+import { SYSTEM, gameLayout, toScreen, fromScreen } from '../src/core/layout';
 import { dragAction, emptySelection, tapPlayer } from '../src/core/interact';
 import { csvCell, parseVideoTime, videoTime } from '../src/core/export';
 import { reportPDF } from '../src/pdf';
@@ -43,8 +43,8 @@ test('cartões cabem e não se sobrepõem em iPad e telemóvel', () => {
   for (const [w, h] of [[1170, 810], [1342, 1000], [1109, 720], [796, 1100], [374, 740], [359, 560], [750, 365], [640, 340]]) for (const n of [5, 9, 11]) {
     const g = gameLayout(w, h, n), b = g.bench;
     expect(b.rows * b.card.h).toBeLessThanOrEqual(b.area.h + 0.1); expect(b.cols * b.card.w).toBeLessThanOrEqual(b.area.w + 0.1); expect(b.cols * b.rows).toBeGreaterThanOrEqual(n);
-    for (const f of Object.keys(FORMATIONS) as FormationKey[]) {
-      const p = FORMATIONS[f].points.map((x) => toScreen(x, g));
+    {
+      const f = '1-3-1', p = SYSTEM.map((x) => toScreen(x, g));
       p.forEach((a, i) => { expect(a.x - g.card.w / 2).toBeGreaterThanOrEqual(0); expect(a.y + g.card.h / 2).toBeLessThanOrEqual(g.court.h);
         p.slice(i + 1).forEach((q) => expect(Math.abs(a.x - q.x) >= g.card.w - 1 || Math.abs(a.y - q.y) >= g.card.h - 1, `${w}x${h} ${f} ${i}`).toBe(true)); });
     }

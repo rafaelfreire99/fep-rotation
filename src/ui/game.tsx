@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { CATEGORIES, FORMATIONS, FormationKey, Id, MarkData, PLAYERS_MIN, MatchError, Ms, Player, Change, change, clock, countdown, displayName } from '../core/types';
+import { Quartet, dur, uid, Id, MarkData, PLAYERS_MIN, MatchError, Ms, Player, Change, change, clock, countdown, displayName } from '../core/types';
 import { MatchSession } from '../core/session';
 import { FOUL_LIMIT } from '../core/state';
-import { GameLayout, fromScreen, gameLayout, toScreen } from '../core/layout';
+import { GameLayout, SYSTEM, fromScreen, gameLayout, toScreen } from '../core/layout';
 import { Action, Boxes, Selection, Target, dragAction, dropTarget, emptySelection, vacancies, keepValid, tapPlayer } from '../core/interact';
 import { describe, history, periodName } from '../core/stats';
-import { closeMatch, deviceClock, settings, tone, useSession } from './app';
+import * as db from '../db';
+import { A, ask, attempt, closeMatch, deviceClock, settings, tone, useSession } from './app';
 import { Board, Card, Cards, left, timeoutLeft } from './board';
-import { AlertSettings, Help, Icon, Live, Photo, QuartetFaces, Seg, Sheet, TimePick } from './parts';
+import { AlertSettings, Help, Icon, Live, Photo, Portrait, Seg, Sheet, TimePick } from './parts';
 import { HistorySheet } from './history';
 import { Report } from './report';
 
@@ -18,7 +19,7 @@ export function CourtSVG({ vertical = false }: { vertical?: boolean }) {
 }
 
 interface Drag { id: Id; target: Target; action: Action }
-type Panel = 'help' | 'alerts' | 'clock' | 'history' | 'report' | 'more' | 'end' | 'exit';
+type Panel = 'help' | 'clock' | 'history' | 'report' | 'more' | 'end' | 'exit';
 
 export function Game({ s }: { s: MatchSession }) {
   const st = useSession(s), box = useRef<HTMLDivElement>(null), [size, setSize] = useState({ w: 0, h: 0 }), [sel, setSel] = useState<Selection>(emptySelection()), [drag, setDrag] = useState<Drag>(), [panel, setPanel] = useState<Panel>(), [msg, setMsg] = useState<{ text: string; bad: boolean; n: number }>(), [away, setAway] = useState<string>(), [, force] = useReducer((n: number) => n + 1, 0);
@@ -78,7 +79,7 @@ export function Game({ s }: { s: MatchSession }) {
     else if (d.mark === 'timeout') say(`Desconto de tempo ${us ? 'nosso' : 'do adversário'}: 1 minuto`);
   };
   const apply = (c: Change, keep = false) => {
-    if (c.added.length > s.state.ready(s.elapsed) && s.state.serving('us', s.elapsed).length) { setSel(emptySelection()); return setCard({ t: 'early', c }); } const ok = run(() => s.apply(c), describe(c, s.match)); setSel(keep ? keepValid(sel, s.state) : emptySelection()); if (ok) setFlash([...c.swaps.map((x) => x.in), ...c.added]); };
+    if (c.added.length > s.state.ready(s.elapsed) && s.state.serving('us', s.elapsed).length) { setSel(emptySelection()); return setCard({ t: 'early', c }); } const ok = run(() => s.play(c), describe(c, s.match)); setSel(keep ? keepValid(sel, s.state) : emptySelection()); if (ok) setFlash([...c.swaps.map((x) => x.in), ...c.added]); };
   const tap = (id: Id) => { const r = tapPlayer(sel, id, st); r.run ? apply(r.run) : setSel(r.sel); };
   const undo = () => { const t = s.undoTarget, line = t && history(st, s.events).find((l) => l.id === t.id); run(() => s.undo(), `Anulado: ${line?.title ?? 'última operação'}`); setSel(keepValid(sel, s.state)); setCard(undefined); known.current = undefined; };
   const toggle = () => run(() => s.toggle()), canToggle = st.phase === 'ready' || st.phase === 'inPeriod' || st.phase === 'interval';
@@ -128,7 +129,7 @@ export function Game({ s }: { s: MatchSession }) {
       const t = current.current?.target ?? { t: 'none' as const };
       showDrag(undefined);
       const a = dragAction(p.player, t, s.state);
-      if (a.t === 'change') apply(a.c, true); else if (a.t === 'swap') run(() => s.swapPositions(a.a, a.b)); else if (a.t === 'move') run(() => s.move(a.id, a.p));
+      if (a.t === 'change') apply(a.c, true); else if (a.t === 'swap') run(() => s.swapPositions(a.a, a.b));
     },
     onPointerCancel: (e: PointerEvent) => { if (ptr.current?.id === e.pointerId) { ptr.current = undefined; showDrag(undefined); } }
   });
@@ -150,19 +151,21 @@ export function Game({ s }: { s: MatchSession }) {
   const small = g.vertical || g.mode === 'short';
 
   const courtCard = (i: number) => {
-    const id = st.slots[i], q = toScreen(st.points[i], g), k = g.card, pos = { left: q.x - k.w / 2, top: q.y - k.h / 2, width: k.w, height: k.h };
-    if (!id) return <button key={`v${i}`} data-slot={i} class={`vacant ${drag?.target.t === 'slot' && drag.target.i === i ? 'entering' : ''}`} style={pos} onClick={() => { if (sel.multiple) return; if (sel.ins[0]) apply(change({ added: [sel.ins[0]] })); else setCard(st.ready(s.elapsed) || !st.serving('us', s.elapsed).length ? { t: 'enter' } : { t: 'red', team: 'us' }); }}><Live f={() => { const n = s.state.slots.slice(0, i).filter((x) => x === null).length, w = vacancies(s.state, s.elapsed)[n]; return w === undefined || !s.state.penalties.some((p) => p.team === 'us') ? 'Vazio' : w > 0 ? `Expulso ${left(w)}` : 'Pode entrar'; }} cls={() => (vacancies(s.state, s.elapsed)[s.state.slots.slice(0, i).filter((x) => x === null).length] === 0 ? 'ready' : '')} /></button>;
-    const p = pl(id), text = small ? 40 : 60;
-    return <div key={id} data-slot={i} data-court={p.number} class={`card ${mark(id, i)}`} style={pos} {...card(id)} aria-label={`${displayName(p)}, número ${p.number}, em campo`}>
-      <Photo p={p} size={Math.max(24, Math.min(k.w - 6, k.h - text))} role={st.flying === id ? 'GR' : undefined} />{order(id)}
-      <b class="nm">{displayName(p)}</b><div class="two"><span><Live f={() => clock(s.state.total(id, s.elapsed))} />{!small && <small>Total</small>}</span><span class="rot"><Live f={() => clock(s.state.currentRotation(id, s.elapsed) ?? 0)} on={(e) => { const c = e.closest<HTMLElement>('.card'), v = st.isGk(id) && !settings.alertGk ? '' : tone(s.state.currentRotation(id, s.elapsed) ?? 0); if (c && (c.dataset.tone ?? '') !== v) c.dataset.tone = v; }} />{!small && <small>Rotação</small>}</span></div></div>;
+    const id = st.slots[i], q = toScreen(SYSTEM[i], g), k = g.card, pos = { left: q.x - k.w / 2, top: q.y - k.h / 2, width: k.w, height: k.h };
+    const wait = () => vacancies(s.state, s.elapsed)[s.state.slots.slice(0, i).filter((x) => x === null).length] as number | undefined, down = () => s.state.penalties.some((p) => p.team === 'us');
+    if (!id) return <button key={`v${i}`} data-slot={i} class={`vacant ${drag?.target.t === 'slot' && drag.target.i === i ? 'entering' : ''}`} style={pos} onClick={() => { if (sel.multiple) return; if (sel.ins[0]) apply(change({ added: [sel.ins[0]] })); else setCard(st.ready(s.elapsed) || !st.serving('us', s.elapsed).length ? { t: 'enter' } : { t: 'red', team: 'us' }); }}><Live cls={() => (wait() === 0 && down() ? 'lb ready' : 'lb')} f={() => (wait() === undefined || !down() ? 'Vazio' : wait()! > 0 ? 'Expulso' : 'Pode entrar')} /><b><Live f={() => (down() && wait() ? left(wait()!) : '')} /></b></button>;
+    const p = pl(id), attrs = { 'data-slot': i, 'data-court': p.number, class: `card ${small ? '' : 'full'} ${mark(id, i)}`, style: pos, ...card(id), 'aria-label': `${displayName(p)}, número ${p.number}, em campo${st.flying === id ? ', guarda-redes avançado' : ''}` };
+    const rotation = () => s.state.currentRotation(id, s.elapsed) ?? 0, total = <Live f={() => clock(s.state.total(id, s.elapsed))} />;
+    const rot = <Live f={() => clock(rotation())} on={(e) => { const c = e.closest<HTMLElement>('.card'), off = st.isGk(id) && !settings.alertGk, v = off ? '' : tone(rotation()); if (!c) return; if ((c.dataset.tone ?? '') !== v) c.dataset.tone = v; const m = c.querySelector<HTMLElement>('.meter i'); if (m) m.style.transform = `scaleX(${off || !settings.red ? 0 : Math.min(1, rotation() / (settings.red * 1000)).toFixed(3)})`; }} />;
+    if (small) return <div key={id} {...attrs}><Photo p={p} size={Math.max(24, Math.min(k.w - 6, k.h - 40))} role={st.flying === id ? 'GR' : undefined} />{order(id)}<b class="nm">{displayName(p)}</b><div class="two"><span>{total}</span><span class="rot">{rot}</span></div></div>;
+    return <div key={id} {...attrs}><Portrait p={p} w={k.w} h={k.h} /><span class="no">{p.number}</span>{st.flying === id && <span class="gr">GR av.</span>}{order(id)}
+      <div class="plate"><b class="nm">{displayName(p)}</b><span class="rot">{rot}</span><small>Total {total}</small><span class="meter"><i /></span></div></div>;
   };
   const benchCard = (id: Id) => {
-    const p = pl(id), k = g.bench.card, text = small ? 46 : 64;
-    return <div key={id} data-bench={id} data-number={p.number} class={`card ${mark(id)}`} style={{ width: k.w, height: k.h }} {...card(id)} aria-label={`${displayName(p)}, número ${p.number}, no banco`}>
-      <Photo p={p} size={Math.max(24, Math.min(k.w - 6, k.h - text))} />{order(id)}<b class="nm">{displayName(p)}</b>
-      <div class="bt"><Live f={() => clock(s.state.total(id, s.elapsed))} />{!small && <small> <Live f={() => `${s.state.entries(id, s.elapsed)} ent.`} /></small>}</div>
-      <small class="ago"><Live f={() => { const x = s.state.sinceExit(id, s.elapsed); return x === undefined ? 'Não jogou' : (small ? '' : 'Fora há ') + clock(x) + (small ? ' fora' : ''); }} /></small></div>;
+    const p = pl(id), k = g.bench.card, attrs = { 'data-bench': id, 'data-number': p.number, class: `card ${small ? '' : 'full'} ${mark(id)}`, style: { width: k.w, height: k.h }, ...card(id), 'aria-label': `${displayName(p)}, número ${p.number}, no banco` };
+    const total = <Live f={() => clock(s.state.total(id, s.elapsed))} />, ago = <Live f={() => { const x = s.state.sinceExit(id, s.elapsed); return x === undefined ? 'Não jogou' : small ? `${clock(x)} fora` : `Fora ${clock(x)}`; }} />;
+    if (small) return <div key={id} {...attrs}><Photo p={p} size={Math.max(24, Math.min(k.w - 6, k.h - 46))} />{order(id)}<b class="nm">{displayName(p)}</b><div class="bt">{total}</div><small class="ago">{ago}</small></div>;
+    return <div key={id} {...attrs}><Portrait p={p} w={k.w} h={k.h} /><span class="no">{p.number}</span>{order(id)}<div class="plate"><b class="nm">{displayName(p)}</b><span class="tt">{total}</span><small class="ago">{ago}</small></div></div>;
   };
 
   const reg = s.match.periodLengths.length, chosen = !sel.multiple && sel.outs[0] ? pl(sel.outs[0]) : undefined, pending = sel.multiple && sel.outs.length > 0 && sel.outs.length === sel.ins.length;
@@ -175,33 +178,55 @@ export function Game({ s }: { s: MatchSession }) {
   // Há quanto tempo o jogo está parado (tempo real), para não esquecer de retomar.
   const pausedAt = st.phase === 'inPeriod' && !s.isRunning ? [...s.events].reverse().find((e) => e.k.t === 'pause' && e.period === st.period && !st.voided.has(e.id))?.wall : undefined;
   const stopped = pausedAt === undefined ? null : <Live f={() => { const d = Date.now() - pausedAt; const o = timeoutLeft(s); return o > 0 ? `Desconto ${clock(o)}` : d > 0 && d < 3_600_000 ? `Parado há ${clock(d)}` : 'Relógio parado'; }} />;
-  const last = st.substitutions[st.substitutions.length - 1];
-  const [own, opp] = st.strength(s.elapsed);
-  const info = <div class="info"><div><span class="big run"><Live f={() => clock(s.state.currentLineupTime(s.elapsed))} /></span><small>Este cinco</small></div><div class="r"><span class="big" data-id="count">{st.substitutions.length}</span><small>Substituições</small></div>
-    {st.phase === 'ready' && <div class="tip"><small>Arrasta um suplente para cima de quem sai. Toca no relógio para começar.</small>{locks && <small class="bad">Este dispositivo pode bloquear sozinho durante o jogo. Nas Definições, põe o bloqueio automático em Nunca.</small>}<button class="btn" onClick={() => setPanel('help')}>Como se usa</button></div>}
-    {st.flying && <p class="fly">GR avançado: {st.name(st.flying)}</p>}{(own < 5 || opp < 5) && <p class={own < opp ? 'bad' : own > opp ? 'good' : ''} data-id="strength">{own < opp ? 'Inferioridade' : own > opp ? 'Superioridade' : 'Igualdade'} {own}x{opp}</p>}{st.category === 'other' && <p class="bad">{CATEGORIES.other}</p>}
-    {last && <small>{countdown(st.clock.remaining(last.period, last.at))} {describe(last.change, s.match)}</small>}</div>;
-  const flyBtn = <button class={`btn ${st.forcedFlying ? 'pause' : ''}`} disabled={!st.hasGoalkeeper} onClick={() => apply(change({ flyingGoalkeeper: !st.forcedFlying }))}>{st.forcedFlying ? 'GR recua' : 'GR avança'}</button>;
-  const formSel = <label class="btn formation">Estrutura<select aria-label="Estrutura" value="" onChange={(e) => { const v = e.currentTarget.value as FormationKey; e.currentTarget.value = ''; if ((v as string) === 'flip') turn(); else if (v) run(() => s.setFormation(v)); }}><option value="" disabled>Estrutura</option>{Object.entries(FORMATIONS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}<option value="flip">Virar o campo</option></select></label>;
-  const lim = (v: number) => (v ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}` : 'nunca'), alertBtn = <button class="btn limits" aria-label="Cores por tempo em campo" onClick={() => setPanel('alerts')}><i class="warn" />{lim(settings.yellow)}<i class="late" />{lim(settings.red)}</button>;
-  const quartets = s.match.quartets.map((q) => <button key={q.id} class={`btn quart ${g.top < 80 ? 'flat' : ''}`} onClick={() => { setSel(emptySelection()); setPanel(undefined); run(() => s.applyQuartet(q), `${q.name} em campo`); }}><span>{q.name}</span><QuartetFaces q={q} players={s.match.players} size={g.top < 80 && g.side ? 27 : g.side && g.side < 200 ? 34 : 40} /></button>);
+  const [own, opp] = st.strength(s.elapsed), uneven = own < 5 || opp < 5;
+  const facts = <div class="facts"><div><b class="run"><Live f={() => clock(s.state.currentLineupTime(s.elapsed))} /></b><small>Este cinco</small></div><div><b data-id="count">{st.substitutions.length}</b><small>Trocas</small></div>
+    <div><b data-id="strength" class={own < opp ? 'bad' : own > opp ? 'good' : ''}>{own}x{opp}</b><small>{!uneven && st.flying ? 'GR avançado' : own < opp ? 'Inferior.' : own > opp ? 'Superior.' : 'Em campo'}</small></div></div>;
+
+  // Quartetos: os da equipa, mesmo que criados depois do jogo, e os guardados durante o jogo.
+  const team = A.teams.find((t) => t.id === s.match.teamID), here = (q: Quartet) => q.playerIDs.length === 4 && q.playerIDs.every((i) => st.player(i));
+  const quartetList = [...(team?.quartets ?? []), ...s.match.quartets.filter((q) => !team?.quartets.some((x) => x.id === q.id))].filter(here);
+  const key = (ids: Id[]) => [...ids].sort().join(), field = st.onCourt.filter((i) => i !== st.slots[0]), playing = st.slots[0] && field.length === 4 ? key(field) : '';
+  const known4 = quartetList.some((q) => key(q.playerIDs) === playing);
+  const saveQuartet = () => ask({ title: 'Guardar este quarteto', text: field.map((i) => st.name(i)).join(', '), ok: 'Guardar', input: `Quarteto ${quartetList.length + 1}`, run: (name) => attempt(async () => {
+    const q: Quartet = { id: uid(), name, playerIDs: field };
+    s.match.quartets = [...s.match.quartets, q]; await db.saveMatch(s.match);
+    if (team) { team.quartets = [...team.quartets, q]; await db.saveTeam(team); }
+    force(0); say(`${name} guardado`);
+  }) });
+  const quartetCard = (q: Quartet, h: number, w: number) => {
+    const k = key(q.playerIDs), on = k === playing, gone = q.playerIDs.some((i) => st.expelled.has(i)), closed = st.lineupsClosed.reduce((t, l) => (q.playerIDs.every((i) => l.ids.includes(i)) ? t + dur(l) : t), 0), together = q.playerIDs.every((i) => st.isOnCourt(i)), half = w < 180, flat = !half && h < 68, f = half ? Math.min(h - 30, (w - 24) / 4) : flat ? Math.min(44, h - 14, (w - 118) / 4) : Math.min(62, h - 38, (w - 42) / 4);
+    return <button key={q.id} class={`quart ${half ? 'half' : flat ? 'flat' : ''} ${on ? 'on' : ''}`} style={{ height: h }} data-quartet={q.name} disabled={gone} aria-label={`${q.name}${on ? ', em campo' : ''}`} onClick={() => { setSel(emptySelection()); setPanel(undefined); if (on) return say(`${q.name} já está em campo`); run(() => s.applyQuartet(q), `${q.name} em campo`) && setFlash(q.playerIDs); }}>
+      <span class="qh"><b>{q.name}</b><small>{gone ? 'Expulso' : <>{on && 'Em campo '}<Live f={() => clock(closed + (together ? s.state.currentLineupTime(s.elapsed) : 0))} /></>}</small></span><span class="faces">{q.playerIDs.map((i) => <Photo key={i} p={pl(i)} size={f} />)}</span></button>;
+  };
+  const RAIL = 60 + 116 + 24, room = g.courtArea.h - RAIL, rows = (n: number) => (room - 8 * (n - 1)) / Math.max(1, n), twin = rows(quartetList.length) < 52, qh = twin ? Math.max(56, Math.min(84, rows(Math.ceil(quartetList.length / 2)))) : Math.min(112, rows(quartetList.length)); // com muitos quartetos, duas colunas
+  const empty = <div class="noquart"><b>Ainda sem quartetos</b><small>Põe quatro jogadores em campo e toca em Guardar quarteto.</small></div>;
   const special = chosen && <><button class="btn" onClick={() => apply(change({ removed: [chosen.id] }))}>Sai sem substituto</button><button class="btn danger" onClick={() => expel(chosen.id)}>Expulso</button><button class="btn" onClick={() => setSel(emptySelection())}>Cancelar</button></>;
   const multi = <><button class="btn start" data-id="confirm" disabled={!pending} onClick={() => pending && apply(change({ swaps: sel.outs.map((o, i) => ({ out: o, in: sel.ins[i] })) }))}>Trocar {sel.outs.length} por {sel.ins.length}</button><button class="btn" onClick={() => setSel(emptySelection())}>Cancelar</button></>;
   const multiBtn = <button class="btn" data-id="multi" onClick={() => setSel(emptySelection(true))}>Múltipla</button>;
+  const leave = () => (s.isRunning ? setPanel('exit') : void closeMatch());
+  const status = msg && !msg.bad ? <b key={msg.n} class="said">{msg.text}</b> : <><b data-id="phase">{phase}</b><span>{stopped ?? (s.isRunning ? 'A contar' : 'Relógio parado')}</span></>;
+  const clockBtn = <button class={`clock ${s.isRunning ? 'run' : ''}`} disabled={!canToggle} aria-label={s.isRunning ? 'Relógio, tocar para parar' : 'Relógio, tocar para iniciar'} onClick={toggle}><Live f={() => countdown(s.remaining)} /></button>;
+  const adjust = <button class="btn adjust" data-id="adjust" disabled={st.phase !== 'inPeriod'} aria-label="Acertar o relógio" onClick={() => setPanel('clock')}><b>±</b>{!small && <span>Acertar</span>}</button>;
 
   return <div class={`game ${g.mode} ${small ? 'small' : ''}`} ref={box}>
-    {size.w > 0 && <><div class="bar" style={{ height: g.top }}>
-      <button class="btn ic exit" aria-label="Sair do jogo" onClick={() => (s.isRunning ? setPanel('exit') : void closeMatch())}><Icon n="back" /></button>
-      <div class="names" aria-live="polite">{msg && !msg.bad && !small ? <b key={msg.n} class="said">{msg.text}</b> : <><b data-id="phase">{phase}</b><small>{stopped ?? (s.isRunning ? 'A contar' : (!small && s.match.competition) || 'Relógio parado')}</small></>}</div>
-      <button class={`clock ${s.isRunning ? 'run' : ''}`} disabled={!canToggle} aria-label={s.isRunning ? 'Relógio, tocar para parar' : 'Relógio, tocar para iniciar'} onClick={toggle}><Live f={() => countdown(s.remaining)} /></button>
-      <button class="btn adjust" data-id="adjust" disabled={st.phase !== 'inPeriod'} aria-label="Acertar o relógio" onClick={() => setPanel('clock')}><b>±</b>{!small && <span>Acertar</span>}</button>
+    {size.w > 0 && <>{g.mode === 'wide' ? <div class={`head-tv ${g.top < 100 ? 'low' : ''}`} style={{ height: g.top }}><Board s={s} small={false} mark={record} open={setCard} only="us" />
+      <div class="center"><div class="time">{adjust}{clockBtn}<div class="mainbtn">{main}</div></div><div class="status" aria-live="polite">{status}</div></div>
+      <Board s={s} small={false} mark={record} open={setCard} only="them" /></div>
+    : <><div class="bar" style={{ height: g.top }}>
+      <button class="btn ic exit" aria-label="Sair do jogo" onClick={leave}><Icon n="back" /></button>
+      <div class="names" aria-live="polite">{msg && !msg.bad && !small ? <b key={msg.n} class="said">{msg.text}</b> : <><b data-id="phase">{phase}</b><small>{stopped ?? (s.isRunning ? 'A contar' : 'Relógio parado')}</small></>}</div>
+      {clockBtn}{adjust}
       <div class="mainbtn">{main}</div>
-      <div class="icons">{ic('undo', 'Anular', undo, !s.undoTarget)}{ic('list', 'Histórico', () => setPanel('history'))}{endOrReport}{g.mode !== 'wide' && ic('more', 'Mais', () => setPanel('more'))}</div>
+      <div class="icons">{ic('undo', 'Anular', undo, !s.undoTarget)}{endOrReport}{ic('gear', 'Opções', () => setPanel('more'))}</div>
     </div>
-    <div class="strip" style={{ height: g.strip }}><Board s={s} small={small && g.vertical} mark={record} open={setCard} /></div>
-    {g.mode === 'tall' && <div class="tools">{sel.multiple ? multi : special ?? <>{multiBtn}<span class="mini"><b class="run"><Live f={() => clock(s.state.currentLineupTime(s.elapsed))} /></b> este cinco</span><span class="mini"><b data-id="count">{st.substitutions.length}</b> subst.</span></>}</div>}
+    <div class="strip" style={{ height: g.strip }}><Board s={s} small={small && g.vertical} mark={record} open={setCard} /></div></>}
+    {g.mode === 'tall' && <div class="tools">{sel.multiple ? multi : special ?? <>{multiBtn}{small ? <><span class="mini"><b class="run"><Live f={() => clock(s.state.currentLineupTime(s.elapsed))} /></b> este cinco</span><span class="mini"><b data-id="count">{st.substitutions.length}</b> subst.</span></> : <div class="qrow">{quartetList.length ? quartetList.map((q) => quartetCard(q, 66, 300)) : empty}</div>}</>}</div>}
     <div class="mid"><div class="area-wrap" style={{ width: g.courtArea.w, height: g.courtArea.h }}><div class="field-area" style={{ width: g.court.w, height: g.court.h }}><CourtSVG vertical={g.vertical} />{st.slots.map((_, i) => courtCard(i))}</div></div>
-      {g.mode === 'wide' && <aside style={{ width: g.side, height: g.courtArea.h }}>{info}{sel.multiple ? <>{multi}<small class="soft">Toca em quem sai e em quem entra. Os números indicam os pares. Podes preparar já a próxima troca e confirmar quando acontecer.</small></> : chosen ? <><b class="outname">Sai {displayName(chosen)}</b><small class="soft">Toca em quem entra, ou:</small>{special}</> : <>{multiBtn}<div class="pair">{formSel}{flyBtn}</div>{alertBtn}<div class="quarts">{quartets}</div></>}</aside>}
+      {g.mode === 'wide' && <aside style={{ width: g.side, height: g.courtArea.h }}>{facts}
+        <div class={`quarts ${twin && !sel.multiple && !chosen ? 'twin' : ''}`}>{sel.multiple ? <div class="task"><b>Troca múltipla</b><small>Toca em quem sai e em quem entra. Os números indicam os pares. Podes preparar já e confirmar quando acontecer.</small>{multi}</div> : chosen ? <div class="task"><b class="outname">Sai {displayName(chosen)}</b><small>Toca em quem entra, ou:</small>{special}</div>
+          : st.phase === 'ready' && !quartetList.length ? <>{empty}<div class="tip"><small>Arrasta um suplente para cima de quem sai. Toca no relógio para começar.</small></div></> : quartetList.length ? quartetList.map((q) => quartetCard(q, qh, twin ? (g.side - 8) / 2 : g.side)) : empty}</div>
+        <div class="acts6">{ic('undo', 'Anular', undo, !s.undoTarget)}<button class={`btn ic ${sel.multiple ? 'on' : ''}`} data-id="multi" aria-label="Múltipla" onClick={() => setSel(emptySelection(!sel.multiple))}><Icon n="swap" /><span>Múltipla</span></button>{endOrReport}
+          <button class="btn ic" aria-label="Sair do jogo" onClick={leave}><Icon n="exit" /><span>Sair</span></button><button class="btn ic" data-id="save-quartet" disabled={!playing || known4} aria-label="Guardar quarteto" onClick={saveQuartet}><Icon n="plus" /><span>Quarteto</span></button>{ic('gear', 'Opções', () => setPanel('more'))}</div></aside>}
       {g.mode === 'short' && <Bench g={g} ids={st.bench} f={benchCard} />}</div>
     {g.mode !== 'short' && <Bench g={g} ids={st.bench} f={benchCard} />}</>}
 
@@ -212,11 +237,12 @@ export function Game({ s }: { s: MatchSession }) {
     {cardOpen && !s.recovery && <Cards s={s} card={cardOpen} set={setCard} run={run} expel={expel} apply={apply} />}
     {s.recovery && <RecoverySheet s={s} />}
     {panel === 'help' && <Sheet title="Como se usa" onClose={() => setPanel(undefined)}><Help /></Sheet>}
-    {panel === 'alerts' && <Sheet title="Cores por tempo em campo" onClose={() => { setPanel(undefined); force(0); }}><AlertSettings /></Sheet>}
     {panel === 'clock' && <ClockSheet s={s} close={() => setPanel(undefined)} />}
     {panel === 'history' && <HistorySheet s={s} close={() => setPanel(undefined)} />}
     {panel === 'report' && <Sheet title="Relatório" wide onClose={() => setPanel(undefined)}><Report s={s} /></Sheet>}
-    {panel === 'more' && <Sheet title="Mais" onClose={() => setPanel(undefined)}>{info}<div class="stack">{small && g.vertical && <div class="pair">{(['us', 'them'] as const).map((t) => <button key={t} class="btn" data-id={`more-timeout-${t}`} disabled={st.phase !== 'inPeriod' || st.period > reg || st.timeoutUsed(t)} onClick={() => { setPanel(undefined); record({ mark: 'timeout', team: t }); }}>{t === 'us' ? 'Desconto nosso' : 'Desconto adv.'}</button>)}</div>}{g.mode === 'short' && <button class="btn" onClick={() => { setPanel(undefined); setSel(emptySelection(true)); }}>Múltipla</button>}{formSel}{flyBtn}{alertBtn}{quartets}<button class="btn" onClick={() => setPanel('help')}>Como se usa</button></div></Sheet>}
+    {panel === 'more' && <Sheet title="Opções" onClose={() => { setPanel(undefined); force(0); }}>{g.mode !== 'wide' && facts}<div class="stack">{small && g.vertical && <div class="pair">{(['us', 'them'] as const).map((t) => <button key={t} class="btn" data-id={`more-timeout-${t}`} disabled={st.phase !== 'inPeriod' || st.period > reg || st.timeoutUsed(t)} onClick={() => { setPanel(undefined); record({ mark: 'timeout', team: t }); }}>{t === 'us' ? 'Desconto nosso' : 'Desconto adv.'}</button>)}</div>}{g.mode === 'short' && <button class="btn" onClick={() => { setPanel(undefined); setSel(emptySelection(true)); }}>Múltipla</button>}
+      {small && quartetList.map((q) => quartetCard(q, 64, Math.min(size.w - 40, 480)))}{g.mode !== 'wide' && <button class="btn" disabled={!playing || known4} onClick={() => { setPanel(undefined); saveQuartet(); }}>Guardar quarteto em campo</button>}
+      <button class="btn" onClick={turn}>Virar o campo</button><button class="btn" onClick={() => setPanel('history')}>Corrigir registos</button><button class="btn" onClick={() => setPanel('help')}>Como se usa</button></div><section><h3>Cores por tempo em campo</h3><AlertSettings /></section>{locks && <p class="warn">Este dispositivo pode bloquear sozinho durante o jogo. Nas definições dele, põe o bloqueio automático em Nunca.</p>}</Sheet>}
     {panel === 'end' && <Sheet title={`Ainda faltam ${countdown(s.remaining)}`} onClose={() => setPanel(undefined)}><div class="stack"><button class="btn main" onClick={() => { setPanel(undefined); run(() => s.endPeriod(), 'Parte terminada'); }}>Terminar a parte</button><button class="btn danger" onClick={() => { setPanel(undefined); run(() => s.endMatch(), 'Jogo terminado'); }}>Terminar o jogo</button></div></Sheet>}
     {panel === 'exit' && <Sheet title="O relógio está a contar" onClose={() => setPanel(undefined)}><div class="stack"><button class="btn main" onClick={() => { if (run(() => s.pause())) void closeMatch(); }}>Parar o relógio e sair</button></div></Sheet>}
   </div>;

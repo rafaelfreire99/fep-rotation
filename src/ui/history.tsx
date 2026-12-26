@@ -11,7 +11,7 @@ export function HistorySheet({ s, close }: { s: MatchSession; close: () => void 
   const lines = history(st, s.events).filter((l) => only === 'all' || l.isOp).reverse();
   if (edit && edit !== 'new' && 'mark' in edit) return <MarkEditor s={s} m={edit} back={() => setEdit(undefined)} />;
   if (edit) return <Editor s={s} op={edit === 'new' ? undefined : (edit as Operation)} back={() => setEdit(undefined)} />;
-  return <Sheet title="Histórico" wide onClose={close} action={<button class="btn" disabled={st.totalPlayed(s.elapsed) === 0} onClick={() => setEdit('new')}>Inserir esquecida</button>}>
+  return <Sheet title="Registos do jogo" wide onClose={close} action={<button class="btn" disabled={st.totalPlayed(s.elapsed) === 0} onClick={() => setEdit('new')}>Inserir esquecida</button>}>
     <Seg label="Mostrar" value={only} onChange={setOnly} options={[['ops', 'Jogo'], ['all', 'Tudo']]} />
     {!lines.length && <p class="soft">Substituições, golos, faltas, descontos e expulsões aparecem aqui.</p>}
     <div class="hist">{lines.map((l) => <button key={l.id} class={l.voided ? 'void' : ''} disabled={!l.isOp || l.voided} onClick={() => setEdit(st.timeline.find((o) => o.id === l.id))}><span>{l.period}.ª</span><b>{l.clock}</b><span><strong>{l.title}{l.voided || l.edited ? ` (${l.voided ? 'anulad' : 'corrigid'}${/^(Golo|Desconto)/.test(l.title) ? 'o' : 'a'})` : ''}</strong>{l.detail && <small>{l.detail}</small>}</span></button>)}</div></Sheet>;

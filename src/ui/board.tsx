@@ -20,19 +20,20 @@ export const left = (ms: number) => countdown(ms).replace(/^0/, '');
 const waits = (s: MatchSession, team: Side) => s.state.serving(team, s.elapsed).map((p) => left(s.state.waiting(p, s.elapsed)));
 
 /** Marcador: um toque regista. Golos, descontos e expulsões param o relógio. */
-export function Board({ s, small, mark, open }: { s: MatchSession; small: boolean; mark: (d: MarkData) => void; open: (c: Card) => void }) {
+export function Board({ s, small, mark, open, only }: { s: MatchSession; small: boolean; mark: (d: MarkData) => void; open: (c: Card) => void; only?: Side }) {
   const st = useSession(s), on = st.phase === 'inPeriod';
   const side = (team: Side) => {
     const f = st.fouls(team), us = team === 'us', name = us ? s.match.teamName : s.match.opponent, extra = st.period > st.regular;
     const status = () => (us && st.phase !== 'finished' && s.state.ready(s.elapsed) > 0 && s.state.penalties.some((p) => p.team === 'us') ? 'ready' : s.state.serving(team, s.elapsed).length ? 'active' : '');
     return <div class={`side ${team}`} data-side={team}>
-      <button class="sb goal" data-id={`goal-${team}`} disabled={!on} aria-label={`Golo ${us ? 'nosso' : 'do adversário'}, ${st.score(team)}`} onClick={() => mark({ mark: 'goal', team })}><span class="tn">{small ? (us ? 'Nós' : 'Adv.') : name}</span><b>{st.score(team)}</b><small>+ golo</small></button>
-      <button class={`sb foul ${f >= FOUL_LIMIT ? 'limit' : ''}`} data-id={`foul-${team}`} disabled={!on} aria-label={`Falta ${us ? 'nossa' : 'do adversário'}, ${f}`} onClick={() => mark({ mark: 'foul', team })}><small>Faltas</small><b>{f}</b></button>
-      <button class={`sb to ${st.timeoutUsed(team) ? 'used' : ''}`} data-id={`timeout-${team}`} disabled={!on || extra || st.timeoutUsed(team)} aria-label={`Desconto de tempo ${us ? 'nosso' : 'do adversário'}`} onClick={() => mark({ mark: 'timeout', team })}><small>Desconto</small><b><Live f={() => { const t = timeoutLeft(s, team); return t > 0 ? clock(t).slice(1) : st.timeoutUsed(team) ? 'Usado' : extra ? '-' : '1'; }} /></b></button>
+      <button class="sb goal" data-id={`goal-${team}`} disabled={!on} aria-label={`Golo ${us ? 'nosso' : 'do adversário'}, ${st.score(team)}`} onClick={() => mark({ mark: 'goal', team })}><span class="tn">{small ? (us ? 'Nós' : 'Adv.') : name}</span><b>{st.score(team)}</b><small>{only ? '+1' : '+ golo'}</small></button>
+      <button class={`sb foul ${f >= FOUL_LIMIT ? 'limit' : ''}`} data-id={`foul-${team}`} disabled={!on} aria-label={`Falta ${us ? 'nossa' : 'do adversário'}, ${f}`} onClick={() => mark({ mark: 'foul', team })}><small>Faltas</small><b>{f}</b><i class="dots" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <i key={n} class={n <= f ? 'on' : ''} />)}</i></button>
+      <button class={`sb to ${st.timeoutUsed(team) ? 'used' : ''}`} data-id={`timeout-${team}`} disabled={!on || extra || st.timeoutUsed(team)} aria-label={`Desconto de tempo ${us ? 'nosso' : 'do adversário'}`} onClick={() => mark({ mark: 'timeout', team })}><small>Desconto</small><b><Live f={() => { const t = timeoutLeft(s, team); return t > 0 ? clock(t).slice(1) : st.timeoutUsed(team) ? '0' : extra ? '-' : '1'; }} /></b></button>
       <button class="sb red" data-id={`red-${team}`} disabled={st.phase === 'finished' || st.phase === 'regulationEnded'} aria-label={`Expulsão ${us ? 'nossa' : 'do adversário'}`} onClick={() => (status() === 'ready' ? open({ t: 'enter' }) : open({ t: 'red', team }))}><small>Expulsão</small>
         <b><Live f={() => (status() === 'ready' ? 'Repor' : waits(s, team).join(' '))} on={(e) => { const b = e.closest<HTMLElement>('button')!, v = status(), n = String(waits(s, team).length); if (b.dataset.state !== v) b.dataset.state = v; if (b.dataset.n !== n) b.dataset.n = n; }} /></b></button>
     </div>;
   };
+  if (only) return side(only);
   return <div class="board">{side('us')}{side('them')}</div>;
 }
 

@@ -101,3 +101,10 @@ test('exportação: XML, CSV, JSON e PDF com golos, faltas e expulsões', () => 
   expect(JSON.parse(json(g.s.state, g.s.events, g.s.elapsed))).toMatchObject({ score: { us: 2, them: 0 } });
   expect(reportPDF(g.s.state, g.s.events, g.s.elapsed).byteLength).toBeGreaterThan(5000);
 });
+test('quem ocupa a baliza é guarda-redes avançado; o guarda-redes que entra volta ao lugar dele', () => {
+  const g = setup(), st = () => g.s.state, gk = st().slots[0]!, second = st().bench.find((i) => st().isGk(i))!, field = st().bench.find((i) => !st().isGk(i))!, fixo = st().slots[1]!;
+  g.s.play(change({ swaps: [{ out: gk, in: field }] })); expect(st().flying).toBe(field); expect(st().category).toBe('flyingGoalkeeper');
+  g.s.swapPositions(field, fixo); expect(st().flying).toBe(fixo); expect(st().slots[0]).toBe(fixo); g.play(30);
+  g.s.play(change({ swaps: [{ out: st().slots[3]!, in: second }] })); expect(st().slots[0]).toBe(second); expect(st().slots[3]).toBe(fixo); expect(st().flying).toBeUndefined(); expect(st().category).toBe('standard'); expect(integrity(st(), g.s.elapsed).valid).toBe(true);
+  g.s.undo(); expect(st().flying).toBe(fixo); expect(st().onCourt.length).toBe(5);
+});
