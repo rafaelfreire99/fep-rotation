@@ -12,6 +12,12 @@ No Android, usa o Chrome e escolhe **Instalar app**.
 
 Cria as equipas só depois de instalar: no iPad, o que for criado no Safari não passa para a app instalada.
 
+## Importar uma equipa do Excel
+
+Em **Equipas > Importar Excel**, obtém o modelo, preenche-o e escolhe-o. As fotografias podem ir no próprio Excel, na coluna Foto. Antes de guardar, a app mostra a lista e indica as linhas com problemas. Se a equipa já existir, atualiza os jogadores com o mesmo número e não apaga ninguém.
+
+O modelo é gerado por `scripts/template.py`.
+
 ## Durante o jogo
 
 | Para | Faz |
@@ -22,6 +28,7 @@ Cria as equipas só depois de instalar: no iPad, o que for criado no Safari não
 | Mudar posições | Arrasta dentro do campo, ou usa **Estrutura** |
 | Acertar o relógio | Toca no relógio |
 | Expulsão ou inferioridade | Toca no jogador em campo e escolhe |
+| Mudar os limites das cores | Botão com o amarelo e o vermelho, ou **Definições**. De origem: amarelo aos 2 minutos seguidos em campo, vermelho aos 3 |
 | Corrigir ou inserir uma substituição | **Histórico** |
 
 ## Dados

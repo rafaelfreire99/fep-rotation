@@ -3,8 +3,9 @@ import { FORMATIONS, FormationKey, Id, Match, POSITIONS, Player, Position, Quart
 import * as db from '../db';
 import { share } from '../share';
 import { Summary, ask, attempt, go, installDemo, installed, isApple, notify, openMatch, refresh, reload, settings, useApp } from './app';
-import { Icon, Photo, QuartetFaces, Seg, Sheet, Tile } from './parts';
+import { AlertSettings, Icon, Photo, QuartetFaces, Seg, Sheet, Tile } from './parts';
 import { CourtSVG } from './game';
+import { ImportButton } from './import';
 
 const when = (d: number) => new Date(d).toLocaleString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -38,7 +39,7 @@ export function Matches() {
 
 export function Teams() {
   const a = useApp();
-  return <main class="page"><header class="head"><h1>Equipas</h1><button class="btn main" onClick={() => ask({ title: 'Nova equipa', ok: 'Criar', input: '', run: (name) => attempt(async () => { const t: Team = { id: uid(), name, players: [], quartets: [] }; await db.saveTeam(t); await reload(); go({ v: 'team', id: t.id }); }) })}><Icon n="plus" s={20} /> Nova equipa</button></header>
+  return <main class="page"><header class="head"><h1>Equipas</h1><ImportButton /><button class="btn main" onClick={() => ask({ title: 'Nova equipa', ok: 'Criar', input: '', run: (name) => attempt(async () => { const t: Team = { id: uid(), name, players: [], quartets: [] }; await db.saveTeam(t); await reload(); go({ v: 'team', id: t.id }); }) })}><Icon n="plus" s={20} /> Nova equipa</button></header>
     {a.teams.length ? a.teams.map((t) => <div class="rowcard" key={t.id}><button class="open" onClick={() => go({ v: 'team', id: t.id })}><span><b>{t.name}</b><small>{t.players.length} jogadores</small></span></button>
       <button class="btn ghost" aria-label={`Apagar ${t.name}`} onClick={() => ask({ title: `Apagar ${t.name}?`, text: 'Os jogos já registados mantêm os seus dados.', ok: 'Apagar', danger: true, run: () => attempt(async () => { await db.deleteTeam(t.id); await db.cleanPhotos(); await reload(); }) })}><Icon n="trash" s={20} /></button></div>)
       : <p class="soft">Cria, por exemplo, Portugal Sub-19 ou Portugal Sub-17.</p>}</main>;
@@ -49,7 +50,7 @@ export function TeamPage({ id }: { id: Id }) {
   if (!t) return null;
   const save = (n: Team) => attempt(async () => { await db.saveTeam(n); await reload(); });
   const used = new Set(t.players.map((p) => p.number)), next = [...Array(99).keys()].map((i) => i + 1).find((n) => !used.has(n)) ?? 0, repeated = [...used].filter((n) => t.players.filter((p) => p.number === n).length > 1);
-  return <main class="page"><header class="head"><button class="btn ghost" aria-label="Voltar" onClick={() => go({ v: 'teams' })}><Icon n="back" /></button><h1>{t.name}</h1><button class="btn" onClick={() => ask({ title: 'Nome da equipa', ok: 'Guardar', input: t.name, run: (name) => save({ ...t, name }) })}>Mudar nome</button></header>
+  return <main class="page"><header class="head"><button class="btn ghost" aria-label="Voltar" onClick={() => go({ v: 'teams' })}><Icon n="back" /></button><h1>{t.name}</h1><ImportButton into={t} /><button class="btn" onClick={() => ask({ title: 'Nome da equipa', ok: 'Guardar', input: t.name, run: (name) => save({ ...t, name }) })}>Mudar nome</button></header>
     {repeated.length > 0 && <p class="warn">Números repetidos: {repeated.join(', ')}</p>}
     <div class="tiles">{[...t.players].sort(byNumber).map((p) => <Tile key={p.id} p={p} onClick={() => setPlayer(p)} />)}
       <button class="tile add" aria-label="Novo jogador" onClick={() => setPlayer({ id: uid(), fullName: '', shortName: '', number: next, position: 'ala', isGoalkeeper: false })}><Icon n="plus" s={40} /><b>Novo</b></button></div>
@@ -157,7 +158,7 @@ export function Settings() {
   useEffect(() => { void db.backup().then(setData).catch(() => {}); }, [a.matches, a.teams]);
   return <main class="page"><h1>Definições</h1><InstallHint />
     <section><h2>Aspeto</h2><Seg label="Aspeto" value={settings.theme} onChange={(v) => (settings.theme = v)} options={[['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Automático']]} /></section>
-    <section><h2>Jogo</h2><label class="f">Avisar rotação longa<select class="field" value={settings.alert} onChange={(e) => (settings.alert = Number(e.currentTarget.value))}><option value={0}>Nunca</option>{[90, 120, 150, 180, 240, 300].map((s) => <option key={s} value={s}>{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</option>)}</select></label><p class="soft">O tempo da rotação muda de cor quando o jogador passa este valor em campo.</p></section>
+    <section><h2>Cores por tempo em campo</h2><AlertSettings /></section>
     <section><h2>Cópia de segurança</h2><p class="soft">Os dados ficam só neste dispositivo. Se apagares a app do ecrã principal, perdem-se: guarda uma cópia depois de cada jogo. A cópia inclui equipas, fotografias e jogos, e serve também para passar tudo para outro iPad.</p>
       <div class="row"><button class="btn main" disabled={!data} onClick={() => attempt(() => share([{ name: `FEP Rotation copia ${new Date().toISOString().slice(0, 10)}.json`, type: 'application/json', data: data! }]))}>Guardar cópia</button>
         <button class="btn" disabled={busy} onClick={() => file.current!.click()}>Repor cópia</button><input ref={file} hidden type="file" accept=".json,application/json" onChange={async (e) => {
@@ -167,6 +168,6 @@ export function Settings() {
           ask({ title: 'Repor esta cópia?', text: 'Junta-se ao que já tens. Equipas e jogos iguais ficam como estão na cópia.', ok: 'Repor', run: async () => { setBusy(true); await attempt(async () => { const r = await db.restore(text); await reload(); notify(`Reposto: ${r.teams} equipa(s) e ${r.matches} jogo(s).`); }); setBusy(false); } });
         }} /></div></section>
     <section><h2>Experimentar</h2><button class="btn" onClick={() => attempt(async () => { await installDemo(); go({ v: 'home' }); })}>Carregar equipa e jogos fictícios</button></section>
-    <p class="soft">Versão 1.0{a.persisted ? ', armazenamento protegido' : ''}</p></main>;
+    <p class="soft">Versão 1.1{a.persisted ? ', armazenamento protegido' : ''}</p></main>;
 }
 export { refresh };

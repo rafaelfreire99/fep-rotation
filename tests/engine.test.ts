@@ -60,3 +60,8 @@ test('arrastar e tocar', () => {
 test('formatos', () => {
   expect(csvCell('=1')).toBe("'=1"); expect(csvCell('a;b')).toBe('"a;b"'); expect(parseVideoTime('1:02:03')).toBe(3723); expect(parseVideoTime('1:75')).toBeUndefined(); expect(videoTime(3723)).toBe('1:02:03');
 });
+test('cores por tempo em campo', async () => {
+  const { tone } = await import('../src/ui/app');
+  expect([119_999, 120_000, 179_999, 180_000].map((x) => tone(x, 120, 180))).toEqual(['', 'warn', 'warn', 'late']);
+  expect(tone(1e7, 0, 0)).toBe(''); expect(tone(200_000, 120, 0)).toBe('warn'); expect(tone(100_000, 0, 90)).toBe('late');
+});

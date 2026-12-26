@@ -2,24 +2,24 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Player, Quartet, displayName, initials } from '../core/types';
 import { photo } from '../db';
-import { A, Dialog, refresh, useApp } from './app';
+import { A, Dialog, refresh, settings, useApp } from './app';
 
 /** Textos de tempo: escritos diretamente no ecrã, dez vezes por segundo, sem redesenhar a página. */
 const lives = new Set<() => void>();
 setInterval(() => { if (!document.hidden) lives.forEach((f) => f()); }, 100);
-export function Live({ f, cls }: { f: () => string; cls?: (() => string) | string }) {
-  const r = useRef<HTMLSpanElement>(null), fn = useRef(f), cn = useRef(cls);
-  fn.current = f; cn.current = cls;
+export function Live({ f, cls, on }: { f: () => string; cls?: (() => string) | string; on?: (e: HTMLElement) => void }) {
+  const r = useRef<HTMLSpanElement>(null), fn = useRef(f), cn = useRef(cls), act = useRef(on);
+  fn.current = f; cn.current = cls; act.current = on;
   const name = () => (typeof cn.current === 'function' ? cn.current() : cn.current ?? '');
   useEffect(() => {
-    const u = () => { const e = r.current; if (!e) return; const t = fn.current(), c = name(); if (e.textContent !== t) e.textContent = t; if (e.className !== c) e.className = c; };
+    const u = () => { const e = r.current; if (!e) return; const t = fn.current(), c = name(); if (e.textContent !== t) e.textContent = t; if (e.className !== c) e.className = c; act.current?.(e); };
     u(); lives.add(u); return () => { lives.delete(u); };
   });
   return <span ref={r} class={name()} />;
 }
 
-export function Photo({ p, size, badge = true, role }: { p: Player; size: number; badge?: boolean; role?: string }) {
-  const src = photo(p.photoID), b = Math.max(16, Math.min(34, size * 0.27));
+export function Photo({ p, size, badge = true, role, src: given }: { p: Player; size: number; badge?: boolean; role?: string; src?: string }) {
+  const src = given ?? photo(p.photoID), b = Math.max(16, Math.min(34, size * 0.27));
   return <div class="photo" style={{ width: size, height: size, borderRadius: Math.min(12, size * 0.16), background: p.isGoalkeeper ? '#9e611a' : `hsl(${180 + ((p.number * 37) % 30) * 3.6} 38% 38%)` }}>
     {src ? <img src={src} alt="" draggable={false} /> : <b style={{ fontSize: size * 0.36 }}>{initials(p)}</b>}
     {badge && <span class="num" style={{ minWidth: b, height: b, fontSize: b * 0.64, borderRadius: b * 0.26 }}>{p.number}</span>}
@@ -68,4 +68,15 @@ function Prompt({ d }: { d: Dialog }) {
   return <div class="shade top"><div class="alert" role="alertdialog" aria-label={d.title}><h2>{d.title}</h2>{d.text && <p>{d.text}</p>}
     {d.input !== undefined && <input class="field" value={v} onInput={(e) => setV(e.currentTarget.value)} autofocus aria-label={d.title} />}
     <div class="row"><button class="btn" onClick={shut}>Cancelar</button><button class={`btn ${d.danger ? 'danger' : 'main'}`} disabled={d.input !== undefined && !v.trim()} onClick={() => { shut(); d.run(v.trim()); }}>{d.ok}</button></div></div></div>;
+}
+
+/** Limites de tempo seguido em campo para as cores dos cartões. */
+export function AlertSettings() {
+  useApp();
+  const steps = [...Array(40).keys()].map((i) => (i + 1) * 15), label = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, off = settings.red > 0 && settings.yellow >= settings.red;
+  const pick = (t: string, k: 'yellow' | 'red') => <label class="f"><span class="keyed"><i class={k === 'yellow' ? 'warn' : 'late'} />{t}</span><select class="field" value={settings[k]} onChange={(e) => (settings[k] = Number(e.currentTarget.value))}><option value={0}>Nunca</option>{steps.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></label>;
+  return <div class="alerts"><div class="grid2">{pick('Amarelo a partir de', 'yellow')}{pick('Vermelho a partir de', 'red')}</div>
+    {off && <p class="warn">O vermelho começa antes do amarelo, por isso o amarelo não vai aparecer.</p>}
+    <button class="check" role="switch" aria-checked={settings.alertGk} onClick={() => (settings.alertGk = !settings.alertGk)}><i />Aplicar também aos guarda-redes</button>
+    <p class="soft">Conta o tempo seguido em campo desde a última entrada, com o relógio a andar.</p></div>;
 }

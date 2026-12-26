@@ -55,9 +55,20 @@ const get = (k: string) => { try { return localStorage.getItem(k); } catch { ret
 export const settings = {
   get theme(): string { return get('fep:theme') ?? 'dark'; },
   set theme(v: string) { set('fep:theme', v); applyTheme(); refresh(); },
-  get alert(): number { return Number(get('fep:alert') ?? 0); },
-  set alert(v: number) { set('fep:alert', String(v)); refresh(); }
+  /** Segundos em campo sem sair a partir dos quais o cartão fica amarelo ou vermelho; 0 desliga. */
+  get yellow(): number { return Number(get('fep:yellow') ?? 120); },
+  set yellow(v: number) { set('fep:yellow', String(v)); refresh(); },
+  get red(): number { return Number(get('fep:red') ?? 180); },
+  set red(v: number) { set('fep:red', String(v)); refresh(); },
+  /** Os guarda-redes de raiz só mudam de cor se isto estiver ligado. */
+  get alertGk(): boolean { return get('fep:alertgk') === '1'; },
+  set alertGk(v: boolean) { set('fep:alertgk', v ? '1' : '0'); refresh(); }
 };
+/** Cor do cartão para uma rotação, em milissegundos. */
+export function tone(rotation: number, yellow = settings.yellow, red = settings.red): '' | 'warn' | 'late' {
+  if (red && rotation >= red * 1000) return 'late';
+  return yellow && rotation >= yellow * 1000 ? 'warn' : '';
+}
 export function applyTheme() {
   const light = settings.theme === 'light' || (settings.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
