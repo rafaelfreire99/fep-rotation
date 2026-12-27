@@ -180,6 +180,6 @@ export function Settings() {
         }} /></div></section>
     <section><h2>Como se usa</h2><Help /></section>
     <section><h2>Experimentar</h2><button class="btn" onClick={() => attempt(async () => { await installDemo(); go({ v: 'home' }); })}>Carregar equipa e jogos fictícios</button></section>
-    <p class="soft">Versão 1.5{a.persisted ? ', armazenamento protegido' : ''}</p></main>;
+    <p class="soft">Versão 1.6{a.persisted ? ', armazenamento protegido' : ''}</p></main>;
 }
 export { refresh };

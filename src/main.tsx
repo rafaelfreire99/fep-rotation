@@ -7,6 +7,8 @@ import { Dialogs } from './ui/parts';
 import { Game } from './ui/game';
 import { Home, Matches, Settings, Setup, TeamPage, Teams } from './ui/pages';
 import { ReportPage } from './ui/report';
+// App instalada no iPhone ou iPad: o conteúdo começa por baixo da barra das horas (ver --st no estilo).
+if ((navigator as { standalone?: boolean }).standalone === true && navigator.maxTouchPoints > 1) document.documentElement.dataset.app = Math.min(screen.width, screen.height) >= 700 ? 'ipad' : 'iphone';
 
 function App() {
   const a = useApp(), r = a.route;
